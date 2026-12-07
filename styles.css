@@ -396,44 +396,62 @@ body {
   box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
 }
 
-/* ==================== TOP EQUIPMENT QUICK-FILTER BAR (MINIMAL SEGMENTED) ==================== */
+/* ==================== CONTENT COLUMN & ATTACHED TOP-MIDDLE EQUIPMENT BAR ==================== */
+.content-column {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .top-equip-bar {
+  position: sticky;
+  top: var(--header-h, 88px);
+  z-index: 900;
   background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border-light);
   padding: 6px 16px;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
+  gap: 12px;
 }
 
 body.dark-mode .top-equip-bar {
   background: rgba(15, 23, 42, 0.92);
 }
 
-.top-equip-bar::-webkit-scrollbar {
+.top-equip-center {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.top-equip-center::-webkit-scrollbar {
   display: none;
 }
 
-.top-equip-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: nowrap;
+.top-equip-spacer {
+  width: 68px;
+}
+
+@media (max-width: 1180px) {
+  .top-equip-spacer { display: none; }
+  .top-equip-bar { grid-template-columns: auto minmax(0, 1fr); }
+  .top-equip-center { justify-content: flex-start; }
 }
 
 .sidebar-toggle-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 11px;
-  border-radius: 8px;
+  height: 29px;
+  padding: 0 10px;
+  border-radius: 7px;
   border: 1px solid var(--border-light);
   background: var(--bg-surface);
   color: var(--text-secondary);
@@ -458,7 +476,7 @@ body.dark-mode .top-equip-bar {
   color: var(--brand-blue);
 }
 
-/* ==================== APP SHELL: MINIMAL PREMIUM LEFT SIDEBAR ==================== */
+/* ==================== APP SHELL: EXTENDED FULL-HEIGHT LEFT SIDEBAR ==================== */
 .app-layout {
   width: 100%;
   max-width: none;
@@ -480,8 +498,8 @@ body.dark-mode .top-equip-bar {
 
 .filter-sidebar {
   position: sticky;
-  top: var(--header-h, 130px);
-  height: calc(100vh - var(--header-h, 130px));
+  top: var(--header-h, 88px);
+  height: calc(100vh - var(--header-h, 88px));
   overflow-y: auto;
   background: #fafbfd;
   border-right: 1px solid var(--border-light);
@@ -490,7 +508,7 @@ body.dark-mode .top-equip-bar {
   border-bottom: none;
   border-radius: 0;
   box-shadow: none;
-  padding: 14px 14px 20px;
+  padding: 13px 14px 20px;
   display: flex;
   flex-direction: column;
   gap: 11px;

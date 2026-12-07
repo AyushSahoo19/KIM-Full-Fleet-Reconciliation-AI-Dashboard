@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <link rel="stylesheet" href="styles.css?v=8.7" />
+  <link rel="stylesheet" href="styles.css?v=8.8" />
   <link rel="stylesheet" href="chatbot.css?v=8.6" />
 </head>
 <body>
@@ -87,17 +87,6 @@
         </div>
       </div>
     </nav>
-
-    <!-- Sticky Top Equipment Quick-Filter Bar (All Fleet + 6 Equipment Types) -->
-    <div class="top-equip-bar" aria-label="Equipment Type Quick Switcher">
-      <div class="top-equip-left">
-        <button class="sidebar-toggle-btn" id="btnToggleSidebar" type="button" title="Toggle Filter Sidebar">
-          <i class="fa-solid fa-sliders"></i>
-          <span>Filters</span>
-        </button>
-        <div class="equip-quick-pills" id="equipQuickPills"></div>
-      </div>
-    </div>
   </header>
 
   <!-- ==================== APP SHELL: LEFT FILTER SIDEBAR + MAIN WORKSPACE ==================== -->
@@ -188,8 +177,22 @@
       </div>
     </aside>
 
-    <!-- ==================== MAIN WORKSPACE ==================== -->
-    <main class="workspace">
+    <!-- ==================== RIGHT CONTENT COLUMN (EQUIPMENT BAR + MAIN WORKSPACE) ==================== -->
+    <div class="content-column">
+      <!-- Sticky Equipment Quick-Filter Strip (Flush Attached to Sidebar, Centered Over Middle Content) -->
+      <div class="top-equip-bar" aria-label="Equipment Type Quick Switcher">
+        <button class="sidebar-toggle-btn" id="btnToggleSidebar" type="button" title="Toggle Filter Sidebar">
+          <i class="fa-solid fa-sliders"></i>
+          <span>Filters</span>
+        </button>
+        <div class="top-equip-center">
+          <div class="equip-quick-pills" id="equipQuickPills"></div>
+        </div>
+        <div class="top-equip-spacer" aria-hidden="true"></div>
+      </div>
+
+      <!-- ==================== MAIN WORKSPACE ==================== -->
+      <main class="workspace">
 
     <!-- ========================================================================
          VIEW 1: EXECUTIVE OVERVIEW (POWER BI SECTION 1 — CLEAN BSINX LAYOUT)
@@ -1166,6 +1169,7 @@
     </div>
 
     </main>
+    </div>
   </div>
 
   <script src="dashboard_data.js?v=8.3"></script>
