@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Enterprise Analytics Suite | Tata Steel KIM CAP Reconciliation</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="styles.css?v=8.2" />
+  <link rel="stylesheet" href="chatbot.css?v=8.2" />
+  <link rel="stylesheet" href="modules/enterprise.css?v=1.1" />
+</head>
+<body>
+
+  <!-- ==================== STICKY HEADER ==================== -->
+  <header class="app-header">
+    <div class="topbar">
+      <div class="brand-wrap">
+        <div class="brand-mark"><i class="fa-solid fa-shield-halved"></i></div>
+        <div class="brand-name">
+          TATA STEEL | KIM
+          <span class="brand-tag">Enterprise Analytics Suite</span>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <a href="index.html" class="nav-btn" title="Return to Core Reconciliation Dashboard">
+          <i class="fa-solid fa-arrow-left"></i> Main Dashboard
+        </a>
+        <button class="nav-btn primary-pill" id="entBtnCurrency" type="button">
+          <i class="fa-solid fa-indian-rupee-sign"></i>
+          <span id="entCurrencyLabel">Millions (M)</span>
+        </button>
+        <button class="nav-btn icon-only" id="entBtnTheme" type="button" title="Toggle Dark / Light Mode">
+          <i class="fa-solid fa-moon" id="entThemeIcon"></i>
+        </button>
+        <div class="user-chip">
+          <div class="user-avatar">OM</div>
+          <span class="user-label">OMQ • KIM</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phase Switcher Navigation Bar -->
+    <div class="ent-phase-bar">
+      <div class="ent-phase-pills" id="entPhaseNav">
+        <button class="ent-phase-btn active" data-phase="phase1" type="button">
+          <span class="ent-phase-tag">Phase 1</span>
+          <i class="fa-solid fa-scale-balanced"></i> SLA &amp; Outlier Audit
+        </button>
+        <button class="ent-phase-btn" data-phase="phase2" type="button">
+          <span class="ent-phase-tag">Phase 2</span>
+          <i class="fa-solid fa-fire-flame-curved"></i> VMI Heatmap &amp; USD Parity
+        </button>
+        <button class="ent-phase-btn" data-phase="phase3" type="button">
+          <span class="ent-phase-tag">Phase 3</span>
+          <i class="fa-solid fa-chart-area"></i> Monte Carlo CAP Burn
+        </button>
+      </div>
+
+      <div class="live-status-chip" style="background:var(--bg-subtle); color:var(--text-primary); border-color:var(--border-light);">
+        <span class="status-dot"></span>
+        <span id="activeFilterSummary">Isolated Enterprise Suite • Read-Only Sync (13 Units)</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== ENTERPRISE WORKSPACE ==================== -->
+  <main class="ent-shell">
+
+    <!-- ======================================================================
+         PHASE 1: AUTOMATED SLA PENALTY & CONTRACTOR VARIANCE + OUTLIER AUDIT
+         ====================================================================== -->
+    <section class="ent-panel active" id="ent-phase1" data-ent-panel="phase1">
+      <div class="section-heading">
+        <div>
+          <div class="section-eyebrow"><i class="fa-solid fa-scale-balanced"></i> Phase 1 • Contract Governance &amp; Compliance Audit</div>
+          <h1 class="section-title">SLA Contractor Variance Tracker &amp; Outlier Audit Ledger</h1>
+          <p class="section-desc">Quantify L&amp;T contractor financial exposure across Fleet-Pooled vs. Per-Machine capped clauses, and isolate Non-FMC / GET / Non-Fleet compliance exceptions.</p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-secondary btn-sm" id="btnExportSlaCsv" type="button">
+            <i class="fa-solid fa-download"></i> Export Settlement CSV
+          </button>
+          <button class="btn btn-primary btn-sm" id="btnExportAuditCsv" type="button">
+            <i class="fa-solid fa-file-shield"></i> Export Audit Pack CSV
+          </button>
+        </div>
+      </div>
+
+      <!-- Feature #4: Automated SLA Penalty & Contractor Variance Tracker -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title"><i class="fa-solid fa-file-contract" style="color:var(--brand-blue);"></i> Feature 4 — Automated SLA Penalty &amp; Contractor Variance Tracker</div>
+            <div class="card-subtitle">Compare Fleet-Pooled net balance (-₹40.52M) vs. Per-Machine gross overrun (-₹68.28M) with configurable L&amp;T liability sharing</div>
+          </div>
+          <div class="segmented" id="slaSettlementPills">
+            <button class="seg-btn active" data-mode="unit">Per-Machine Capped</button>
+            <button class="seg-btn" data-mode="pooled">Fleet-Pooled</button>
+            <button class="seg-btn" data-mode="slab">Slab-Wise Capped</button>
+          </div>
+        </div>
+
+        <div class="ent-controls-grid">
+          <div class="ent-control">
+            <label for="slaContractorShare">Contractor Overrun Liability Share <span class="ent-control-val" id="slaShareVal">100%</span></label>
+            <input type="range" id="slaContractorShare" class="ent-range" min="0" max="100" step="5" value="100" />
+          </div>
+          <div class="ent-control">
+            <label for="slaGraceBand">Contractual Grace Tolerance Band <span class="ent-control-val" id="slaGraceVal">0%</span></label>
+            <input type="range" id="slaGraceBand" class="ent-range" min="0" max="15" step="1" value="0" />
+          </div>
+          <div class="ent-control">
+            <label for="slaEquipFilter">Filter Equipment Scope</label>
+            <select id="slaEquipFilter" class="ent-select">
+              <option value="ALL">All 13 Fleet Units (6 Equipment Types)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- 4 SLA KPIs -->
+        <div class="grid-4" id="slaKpiRow"></div>
+
+        <!-- Waterfall Chart + Scorecard Table -->
+        <div class="grid-2">
+          <div class="chart-box-tall">
+            <canvas id="chartSlaExposure"></canvas>
+          </div>
+          <div class="table-box" style="max-height:320px; overflow:auto;">
+            <table class="clean-table">
+              <thead>
+                <tr>
+                  <th>M/C Sl.</th>
+                  <th>Equipment</th>
+                  <th class="num">CAP Fund</th>
+                  <th class="num">FMC</th>
+                  <th class="num">Net Bal.</th>
+                  <th class="num">Liability</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="tbodySlaScorecard"></tbody>
+              <tfoot id="tfootSlaScorecard"></tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Feature #6: Non-FMC & GET Outlier Audit Drilldown -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title"><i class="fa-solid fa-magnifying-glass-chart" style="color:#ef5350;"></i> Feature 6 — Non-FMC &amp; GET Outlier Audit Drilldown</div>
+            <div class="card-subtitle">Isolate non-fleet invoice lines (45309, Excavator, Reclaimer, Improvement), high-value single-PO spikes, and source date anomalies</div>
+          </div>
+          <div class="segmented" id="auditBucketPills">
+            <button class="seg-btn active" data-bucket="non_fleet">Non-Fleet Lines (8)</button>
+            <button class="seg-btn" data-bucket="outliers">High-Value Outliers</button>
+            <button class="seg-btn" data-bucket="hygiene">Missing-Date &amp; Data Hygiene</button>
+          </div>
+        </div>
+
+        <div class="ent-controls-grid">
+          <div class="ent-control">
+            <label for="auditThreshold">Outlier Threshold (Single PO Line) <span class="ent-control-val" id="auditThreshVal">₹10.0 L (₹1.0M)</span></label>
+            <input type="range" id="auditThreshold" class="ent-range" min="250000" max="5000000" step="250000" value="1000000" />
+          </div>
+          <div class="ent-control">
+            <label for="auditCatFilter">Audit Category</label>
+            <select id="auditCatFilter" class="ent-select">
+              <option value="ALL">Non-FMC + GET Combined</option>
+              <option value="NON-Cap Consumption">NON-Cap (NON-FMC) Only</option>
+              <option value="GET">GET Only</option>
+            </select>
+          </div>
+          <div class="ent-control">
+            <label for="auditSearch">Search Material / Machine / PO</label>
+            <input type="text" id="auditSearch" class="ent-select" placeholder="e.g. 45309, CAB, Reclaimer..." />
+          </div>
+        </div>
+
+        <div class="grid-4" id="auditKpiRow"></div>
+
+        <div class="grid-2">
+          <div class="chart-box-tall">
+            <canvas id="chartAuditScatter"></canvas>
+          </div>
+          <div class="table-box" style="max-height:330px; overflow:auto;">
+            <table class="clean-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>M/C / Asset</th>
+                  <th>Category</th>
+                  <th>Material / Description</th>
+                  <th class="num">Qty</th>
+                  <th class="num">Amount (₹)</th>
+                  <th>Audit Flag</th>
+                </tr>
+              </thead>
+              <tbody id="tbodyAuditLedger"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         PHASE 2: VMI CRITICAL SPARES HEATMAP + MULTI-CURRENCY USD SENSITIVITY
+         ====================================================================== -->
+    <section class="ent-panel" id="ent-phase2" data-ent-panel="phase2">
+      <div class="section-heading">
+        <div>
+          <div class="section-eyebrow"><i class="fa-solid fa-fire-flame-curved"></i> Phase 2 • Operational Inventory Risk &amp; FX Sensitivity</div>
+          <h2 class="section-title">VMI Critical Spares Heatmap &amp; USD Parity Financial Modeling</h2>
+          <p class="section-desc">Pinpoint downtime-critical VMI stockouts concentrated in SLAB 4 &amp; SLAB 7, and stress-test USD/INR depreciation against the ₹42 contractual base.</p>
+        </div>
+        <button class="btn btn-primary btn-sm" id="btnExportVmiHeatmapCsv" type="button">
+          <i class="fa-solid fa-download"></i> Export Critical VMI Reorder CSV
+        </button>
+      </div>
+
+      <!-- Feature #2: VMI Stock Deficit & Critical Spares Heatmap -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title"><i class="fa-solid fa-border-all" style="color:#ef5350;"></i> Feature 2 — VMI Stock Deficit &amp; Critical Spares Heatmap</div>
+            <div class="card-subtitle">Equipment × Slab risk intensity across 6,320 PO lines (567 confirmed deficits • click any cell to inspect critical UMCs)</div>
+          </div>
+          <div class="segmented" id="vmiHeatmapMetricPills">
+            <button class="seg-btn active" data-hmetric="spend">Deficit Spend (₹)</button>
+            <button class="seg-btn" data-hmetric="lines">Deficit Line Count</button>
+            <button class="seg-btn" data-hmetric="unmapped">Unmapped VMI Risk</button>
+          </div>
+        </div>
+
+        <div class="grid-4" id="vmiHeatmapKpis"></div>
+
+        <div class="ent-heatmap-wrap" id="vmiHeatmapContainer"></div>
+
+        <div class="card-head" style="margin-top:8px; padding-top:12px; border-top:1px solid var(--border-light);">
+          <div>
+            <div class="card-title" id="vmiDrillTitle">Critical-to-Downtime Deficit Spares — All Equipment &amp; Slabs</div>
+            <div class="card-subtitle">Ranked by Downtime Risk Score (Deficit Spend × Recurrence Frequency)</div>
+          </div>
+          <button class="btn btn-soft btn-sm" id="btnResetHeatmapCell" type="button">
+            <i class="fa-solid fa-rotate-left"></i> Show All Cells
+          </button>
+        </div>
+        <div class="table-box" style="max-height:300px; overflow:auto;">
+          <table class="clean-table">
+            <thead>
+              <tr>
+                <th>UMC / Material</th>
+                <th>Product Description</th>
+                <th>Affected Slabs</th>
+                <th>Machines</th>
+                <th class="num">Deficit Lines</th>
+                <th class="num">Worst VMI</th>
+                <th class="num">Deficit Spend (₹)</th>
+                <th>Risk Tier</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyVmiCritical"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Feature #3: Multi-Currency Parity & USD Sensitivity Slider -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title"><i class="fa-solid fa-dollar-sign" style="color:#10b981;"></i> Feature 3 — Multi-Currency Parity &amp; USD Sensitivity Slider</div>
+            <div class="card-subtitle">Live stress-test of contractual USD Parity Factor (Base 1 USD = ₹42, Note 1) across historical &amp; forward fleet CAP funding</div>
+          </div>
+          <div class="segmented" id="fxScopePills">
+            <button class="seg-btn active" data-fxscope="forward">Forward Next-Slab Impact</button>
+            <button class="seg-btn" data-fxscope="historical">Lifetime Historical Re-Simulation</button>
+          </div>
+        </div>
+
+        <div class="ent-fx-hero">
+          <div>
+            <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.6px; opacity:0.82; font-weight:700;">Simulated USD / INR Exchange Rate (Contract Base ₹42.00)</div>
+            <div style="display:flex; align-items:baseline; gap:14px; margin-top:4px;">
+              <div class="ent-fx-rate-big" id="fxUsdDisplay">₹87.78 / USD</div>
+              <span class="badge" style="background:rgba(255,255,255,0.2); color:#fff; font-size:12px;" id="fxParityDisplay">Parity 2.09×</span>
+            </div>
+            <input type="range" id="fxUsdSlider" min="65" max="105" step="0.25" value="87.78" style="width:100%; margin-top:14px; accent-color:#34d399; cursor:pointer;" />
+            <div class="ent-fx-presets" id="fxPresetBtns">
+              <button type="button" class="ent-fx-chip" data-usd="82.00">₹82 (1.95×)</button>
+              <button type="button" class="ent-fx-chip active" data-usd="87.78">Current ₹87.78 (2.09×)</button>
+              <button type="button" class="ent-fx-chip" data-usd="92.00">Mild ₹92 (2.19×)</button>
+              <button type="button" class="ent-fx-chip" data-usd="98.00">Stress ₹98 (2.33×)</button>
+            </div>
+          </div>
+
+          <div class="ent-fx-metrics" id="fxHeroStats"></div>
+        </div>
+
+        <div class="grid-2" style="margin-top:6px;">
+          <div class="chart-box-tall">
+            <canvas id="chartFxHistory"></canvas>
+          </div>
+          <div class="chart-box-tall">
+            <canvas id="chartFxElasticity"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         PHASE 3: PREDICTIVE CAP BURN & MONTE CARLO FORECASTING
+         ====================================================================== -->
+    <section class="ent-panel" id="ent-phase3" data-ent-panel="phase3">
+      <div class="section-heading">
+        <div>
+          <div class="section-eyebrow"><i class="fa-solid fa-chart-area"></i> Phase 3 • Probabilistic Quantitative Forecasting</div>
+          <h2 class="section-title">Predictive CAP Burn &amp; Monte Carlo Simulation Engine</h2>
+          <p class="section-desc">Simulate 1,000+ probabilistic run-hour and burn-rate paths per machine to predict P10 / P50 / P90 overrun dates, slab crossings, and Value-at-Risk buffers.</p>
+        </div>
+        <button class="btn btn-primary btn-sm" id="btnRerunMonteCarlo" type="button">
+          <i class="fa-solid fa-dice"></i> Re-Run Simulation
+        </button>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title"><i class="fa-solid fa-wave-square" style="color:var(--brand-blue);"></i> Feature 1 — Probabilistic CAP Burn &amp; Overrun Date Simulator</div>
+            <div class="card-subtitle">Samples monthly run hours from each machine's empirical SMR mean &amp; standard deviation against official contractual slab rates</div>
+          </div>
+          <span class="badge badge-blue" id="mcSimMetaBadge">1,000 Trials • 24-Month Horizon</span>
+        </div>
+
+        <div class="ent-controls-grid">
+          <div class="ent-control">
+            <label for="mcTargetUnit">Target Fleet Unit (12 Active)</label>
+            <select id="mcTargetUnit" class="ent-select"></select>
+          </div>
+          <div class="ent-control">
+            <label for="mcHorizon">Forecast Horizon <span class="ent-control-val" id="mcHorizonVal">24 Months</span></label>
+            <input type="range" id="mcHorizon" class="ent-range" min="12" max="48" step="6" value="24" />
+          </div>
+          <div class="ent-control">
+            <label for="mcVolatility">Burn-Rate Volatility <span class="ent-control-val" id="mcVolVal">Medium (18%)</span></label>
+            <input type="range" id="mcVolatility" class="ent-range" min="8" max="35" step="2" value="18" />
+          </div>
+          <div class="ent-control">
+            <label for="mcParityInput">Projected USD Parity <span class="ent-control-val" id="mcParityVal">2.09× (₹87.78)</span></label>
+            <input type="range" id="mcParityInput" class="ent-range" min="1.80" max="2.50" step="0.02" value="2.09" />
+          </div>
+        </div>
+
+        <!-- P10 / P50 / P90 & Overrun Probability Cards -->
+        <div class="ent-mc-percentiles" id="mcPercentileCards"></div>
+
+        <!-- Fan Chart + Terminal Balance Distribution Histogram -->
+        <div class="grid-2">
+          <div class="chart-box-tall">
+            <canvas id="chartMcFan"></canvas>
+          </div>
+          <div class="chart-box-tall">
+            <canvas id="chartMcHist"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Fleet-Wide 12-Unit Overrun Risk Matrix -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Fleet-Wide Probabilistic Overrun Risk Matrix (All 13 Units)</div>
+            <div class="card-subtitle">Click any active machine row to inspect its P10–P90 Monte Carlo fan curve above (60243 flagged Retired)</div>
+          </div>
+        </div>
+        <div class="table-box" style="max-height:360px; overflow:auto;">
+          <table class="clean-table">
+            <thead>
+              <tr>
+                <th>M/C Sl. No.</th>
+                <th>Equipment / Model</th>
+                <th class="num">Current SMR</th>
+                <th class="num">Avg Hrs/Mo (±σ)</th>
+                <th>Next Slab ETA</th>
+                <th class="num">P50 Terminal Balance</th>
+                <th class="num">VaR 90% Buffer</th>
+                <th>Overrun Prob.</th>
+                <th>P50 Overrun Date</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyMcFleetRisk"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script src="dashboard_data.js?v=8.2"></script>
+  <script src="recon_query_engine.js?v=8.2"></script>
+  <script src="modules/enterprise_shell.js?v=1.0"></script>
+  <script src="modules/phase1_sla_audit.js?v=1.0"></script>
+  <script src="modules/phase2_vmi_fx.js?v=1.0"></script>
+  <script src="modules/phase3_monte_carlo.js?v=1.0"></script>
+  <script src="chatbot.js?v=8.2"></script>
+</body>
+</html>
