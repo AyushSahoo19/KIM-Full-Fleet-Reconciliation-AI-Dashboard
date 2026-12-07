@@ -416,7 +416,7 @@
     const wantsVmi = /\b(vmi|deficit|stock|shortage|reorder|availab|inventory)\b/i.test(q);
     const wantsSlab = /\b(slab|hmr|smr|interval|3000|3500|5000|overrun|spike|trend)\b/i.test(q);
     const wantsYear = /\b(year|annual|2015|2016|2017|2018|2019|2020|2021|2022|2023|2024|2025|2026|parity|cost\/hr|rate)\b/i.test(q);
-    const wantsForecast = /\b(forecast|predict|future|next\s*slab|budget|buffer|contingency|plan)\b/i.test(q);
+    const wantsForecast = /\b(forecast|predict|future|next\s*slab|upcoming|budget|buffer|contingency|plan|order|procure|keep\s*in\s*stock|eta|countdown)\b/i.test(q);
 
     return { scope, partKeyword, wantsComparison, wantsSpares, wantsVmi, wantsSlab, wantsYear, wantsForecast, mentionedMcs, mentionedEq };
   }
@@ -456,6 +456,9 @@
       targeted.vmiHealth = getVmiDeficits(intent.scope, 12);
     }
     if (intent.wantsForecast) {
+      if (window.KIM_TREND_PLANNER && typeof window.KIM_TREND_PLANNER.getCopilotPlanningContext === 'function') {
+        targeted.nextSlabPlan = window.KIM_TREND_PLANNER.getCopilotPlanningContext(intent.scope);
+      }
       const targetMc = intent.scope.mc !== 'ALL'
         ? intent.scope.mc
         : (intent.scope.equipment !== 'ALL'
@@ -606,7 +609,7 @@
       actions.push({ label: `Filter Dashboard → ${sc.equipment}`, action: 'filter', payload: { equipment: sc.equipment } });
     }
     if (intent.wantsVmi) actions.push({ label: 'Open Fleet & VMI Ledger', action: 'view', payload: { view: 'fleet' } });
-    else if (intent.wantsForecast) actions.push({ label: 'Open CAP Forecast', action: 'view', payload: { view: 'forecast' } });
+    else if (intent.wantsForecast) actions.push({ label: 'Open AI Trend & Slab Planner', action: 'view', payload: { view: 'planner' } });
     else actions.push({ label: 'Open Slab & Year Analysis', action: 'view', payload: { view: 'analytics' } });
 
     if (actions.length) widgets.push({ type: 'actions', items: actions });

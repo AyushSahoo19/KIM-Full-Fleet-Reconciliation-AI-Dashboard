@@ -9,8 +9,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <link rel="stylesheet" href="styles.css?v=8.0" />
-  <link rel="stylesheet" href="chatbot.css?v=8.0" />
+  <link rel="stylesheet" href="styles.css?v=8.3" />
+  <link rel="stylesheet" href="chatbot.css?v=8.3" />
 </head>
 <body>
 
@@ -71,6 +71,9 @@
         </button>
         <button class="tab-btn" data-view="forecast">
           <i class="fa-solid fa-wand-magic-sparkles"></i> CAP Forecast
+        </button>
+        <button class="tab-btn" data-view="planner">
+          <i class="fa-solid fa-brain"></i> AI Trend &amp; Slab Planner
         </button>
         <button class="tab-btn" data-view="all" title="Show all sections on one continuous page">
           <i class="fa-solid fa-layer-group"></i> Full Report
@@ -975,12 +978,200 @@
       </div>
     </div>
 
+    <!-- ======================================================================
+         VIEW 6: AI TREND ANALYSIS & NEXT-SLAB SPARE PLANNING SYSTEM
+         ====================================================================== -->
+    <div class="view-panel" id="view-planner" data-view-panel="planner">
+      <div class="section-heading">
+        <div>
+          <div class="section-eyebrow"><i class="fa-solid fa-brain"></i> Predictive Maintenance &amp; Spare Procurement Intelligence</div>
+          <h2 class="section-title">AI Trend Analysis &amp; Next-Slab Spare Planner</h2>
+          <p class="section-desc">Analyze equipment-wise yearly &amp; slab consumption trends, predict upcoming-slab CAP funding &amp; UMC spare demand, verify quantities against VMI stock, and generate AI procurement briefs.</p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-secondary btn-sm" id="btnExportPlannerCsv" type="button">
+            <i class="fa-solid fa-file-csv"></i> Export Procurement Plan CSV
+          </button>
+          <button class="btn btn-primary btn-sm" id="btnGenerateAiBrief" type="button">
+            <i class="fa-solid fa-wand-magic-sparkles"></i> Generate AI Planning Brief
+          </button>
+        </div>
+      </div>
+
+      <!-- MODULE A: 13-Unit Upcoming Slab Readiness & Countdown Board -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title"><i class="fa-solid fa-stopwatch" style="color:var(--brand-blue);"></i> Upcoming Slab Readiness &amp; Countdown Board (13 KIM Units)</div>
+            <div class="card-subtitle">Sorted by remaining run hours to next contractual slab • Click any active machine row to load its Next-Slab Prediction &amp; UMC Plan below</div>
+          </div>
+          <span class="badge badge-blue">Synced with Sidebar &amp; Top Filters</span>
+        </div>
+        <div class="table-box" style="max-height:310px; overflow:auto;">
+          <table class="clean-table pl-compact-table">
+            <thead>
+              <tr>
+                <th>M/C Sl. No.</th>
+                <th>Equipment / Model</th>
+                <th class="num">Current SMR</th>
+                <th>Next Slab</th>
+                <th>Slab Progress</th>
+                <th>Crossing ETA</th>
+                <th>Peer Data</th>
+                <th>Urgency</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyPlannerReadiness"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- MODULE B: Next-Slab CAP Value & Consumption Predictor -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title"><i class="fa-solid fa-sliders" style="color:#10b981;"></i> Next-Slab CAP Budget &amp; Spend Predictor (What-If Controls)</div>
+            <div class="card-subtitle">3-tier predictor combining official 10-slab contractual rates, peer-machine actuals, and unit burn history across FMC, Non-Cap &amp; GET</div>
+          </div>
+          <span class="badge badge-green" id="plMethodBadge">Peer-Benchmarked</span>
+        </div>
+
+        <div class="pl-controls-grid">
+          <div class="pl-ctrl">
+            <label for="plTargetSelect">Target Equipment / M/C Sl. No.</label>
+            <select id="plTargetSelect" class="pl-select"></select>
+          </div>
+          <div class="pl-ctrl">
+            <label for="plSlabHorizon">Planning Horizon</label>
+            <select id="plSlabHorizon" class="pl-select">
+              <option value="1" selected>Next Upcoming Slab (+1)</option>
+              <option value="2">Two Slabs Ahead (+2)</option>
+            </select>
+          </div>
+          <div class="pl-ctrl">
+            <label for="plCategoryFocus">Spend Category Focus</label>
+            <select id="plCategoryFocus" class="pl-select">
+              <option value="ALL">All Categories (FMC + Non-Cap + GET)</option>
+              <option value="Cap Consumption">FMC Cap Consumption Only</option>
+              <option value="NON-Cap Consumption">NON-Cap (NON-FMC) Only</option>
+              <option value="GET">GET Spares Only</option>
+            </select>
+          </div>
+          <div class="pl-ctrl">
+            <label for="plParity">Projected USD Parity <span class="pl-ctrl-val" id="plParityVal">2.09× (₹87.8)</span></label>
+            <input type="range" id="plParity" class="pl-range" min="1.70" max="2.60" step="0.01" value="2.09" />
+          </div>
+          <div class="pl-ctrl">
+            <label for="plSafetyBuffer">Qty Safety Buffer <span class="pl-ctrl-val" id="plSafetyVal">+10%</span></label>
+            <input type="range" id="plSafetyBuffer" class="pl-range" min="0" max="30" step="5" value="10" />
+          </div>
+        </div>
+
+        <div class="pl-kpi-grid" id="plForecastKpis"></div>
+      </div>
+
+      <!-- MODULE D: Equipment-Wise Yearly Trend & Slab+Forecast Trend Analytics -->
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title" id="plYearlyChartTitle">Yearly Trend (YEAR 1 → YEAR 12)</div>
+              <div class="card-subtitle">Multi-unit comparison across operating years</div>
+            </div>
+            <div class="segmented" id="plYearlyMetricPills">
+              <button class="seg-btn active" data-plm="fmc">FMC</button>
+              <button class="seg-btn" data-plm="cap">CAP</button>
+              <button class="seg-btn" data-plm="total">Total</button>
+              <button class="seg-btn" data-plm="hrs">Hrs</button>
+              <button class="seg-btn" data-plm="variance">Net</button>
+            </div>
+          </div>
+          <div class="chart-box-tall">
+            <canvas id="chartPlannerYearlyTrend"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title" id="plSlabChartTitle">Slab-Wise Trend + Predicted Next Slab</div>
+              <div class="card-subtitle">Historical slabs (solid) extended into predicted upcoming slab (dashed)</div>
+            </div>
+            <div class="segmented" id="plSlabTrendModePills">
+              <button class="seg-btn active" data-plsm="category">Categories + Forecast</button>
+              <button class="seg-btn" data-plsm="units">Unit Comparison</button>
+            </div>
+          </div>
+          <div class="chart-box-tall">
+            <canvas id="chartPlannerSlabTrend"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- MODULE C: Predicted UMC / Product List & VMI Stock Verification Planner -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title"><i class="fa-solid fa-boxes-packing" style="color:#f59e0b;"></i> Predicted Next-Slab UMC List &amp; VMI Stock Verification Plan</div>
+            <div class="card-subtitle">Verifies expected spare quantities against live VMI store availability — flags exact shortages to ORDER NOW vs. KEEP IN STOCK</div>
+          </div>
+          <div class="segmented" id="plUmcActionPills">
+            <button class="seg-btn active" data-plact="ALL">All UMCs</button>
+            <button class="seg-btn" data-plact="order">Order Now</button>
+            <button class="seg-btn" data-plact="verify">Verify Stock</button>
+            <button class="seg-btn" data-plact="instock">Keep In Stock</button>
+          </div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:10px;">
+          <input type="text" id="plUmcSearch" class="pl-select" style="min-width:280px; flex:1; max-width:420px;" placeholder="Filter predicted UMCs by material code, description, machine, or basis..." />
+          <div style="font-size:11.5px; color:var(--text-muted);">
+            Formula: <strong>Net Order Qty = max(0, Predicted Qty − VMI Available)</strong> • Priority: Peer Slab Actual &gt; Core Recurring &gt; Cyclic Overhaul
+          </div>
+        </div>
+
+        <div class="table-box" style="max-height:360px; overflow:auto;">
+          <table class="clean-table pl-compact-table">
+            <thead>
+              <tr>
+                <th>UMC / Material</th>
+                <th>Product Description</th>
+                <th>Category</th>
+                <th>Prediction Basis</th>
+                <th class="num">Pred. Qty</th>
+                <th class="num">VMI Avail.</th>
+                <th class="num">Net Order Qty</th>
+                <th class="num">Planned Cost</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyPlannerUmc"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- MODULE E: Gemini AI Strategic Slab Planner Brief -->
+      <div class="card pl-ai-brief-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title"><i class="fa-solid fa-sparkles" style="color:#4f46e5;"></i> Gemini AI Strategic Slab Planner Brief</div>
+            <div class="card-subtitle" id="plAiBriefStatus">Instant Local Brief • Click "Generate AI Planning Brief" for Gemini Deep Analysis</div>
+          </div>
+          <button class="btn btn-soft btn-sm" id="btnOpenBriefInChat" type="button">
+            <i class="fa-solid fa-comments"></i> Continue in KIM AI Copilot
+          </button>
+        </div>
+        <div id="plAiBriefBody" class="pl-ai-brief-body"></div>
+      </div>
+    </div>
+
     </main>
   </div>
 
-  <script src="dashboard_data.js?v=8.0"></script>
-  <script src="app.js?v=8.0"></script>
-  <script src="recon_query_engine.js?v=8.0"></script>
-  <script src="chatbot.js?v=8.1"></script>
+  <script src="dashboard_data.js?v=8.3"></script>
+  <script src="app.js?v=8.3"></script>
+  <script src="ai_trend_planner.js?v=8.4"></script>
+  <script src="recon_query_engine.js?v=8.3"></script>
+  <script src="chatbot.js?v=8.3"></script>
 </body>
 </html>

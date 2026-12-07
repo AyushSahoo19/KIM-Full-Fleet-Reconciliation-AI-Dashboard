@@ -138,6 +138,9 @@
       Object.values(charts).forEach(ch => {
         if (ch && typeof ch.resize === 'function') ch.resize();
       });
+      if ((viewId === 'planner' || viewId === 'all') && window.KIM_TREND_PLANNER) {
+        window.KIM_TREND_PLANNER.onViewActivated();
+      }
     });
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -597,6 +600,9 @@
     renderVmiExplorer(cc);
     renderSlab5FleetSection();
     runPredictionCalculator();
+    if (window.KIM_TREND_PLANNER) {
+      window.KIM_TREND_PLANNER.syncFromDashboard(state);
+    }
     window.dispatchEvent(new CustomEvent('kim-dashboard-updated'));
   }
 
@@ -2423,6 +2429,7 @@
           Object.values(charts).forEach(ch => {
             if (ch && typeof ch.resize === 'function') ch.resize();
           });
+          if (window.KIM_TREND_PLANNER) window.KIM_TREND_PLANNER.resizeCharts();
         });
       });
     }
