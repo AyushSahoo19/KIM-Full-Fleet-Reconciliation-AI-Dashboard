@@ -3,18 +3,20 @@
    Matches Tata Steel KIM Executive Design System (Light & Dark Modes)
    ============================================================================ */
 
-/* Topbar AI Trigger Pill */
+/* Topbar AI Trigger Pill — Minimal Luminous Glass */
 .ai-topbar-btn {
-  background: linear-gradient(135deg, #1d6ff2 0%, #6366f1 100%) !important;
-  border-color: rgba(255, 255, 255, 0.24) !important;
-  color: #ffffff !important;
-  font-weight: 700 !important;
-  box-shadow: 0 3px 12px rgba(29, 111, 242, 0.42);
+  background: rgba(59, 130, 246, 0.16) !important;
+  border-color: rgba(96, 165, 250, 0.34) !important;
+  color: #dbeafe !important;
+  font-weight: 600 !important;
+  box-shadow: none;
 }
 
 .ai-topbar-btn:hover {
-  filter: brightness(1.08);
-  transform: translateY(-1px);
+  background: rgba(59, 130, 246, 0.26) !important;
+  border-color: rgba(96, 165, 250, 0.55) !important;
+  color: #ffffff !important;
+  transform: none;
 }
 
 /* Floating Bottom-Right Launcher */
