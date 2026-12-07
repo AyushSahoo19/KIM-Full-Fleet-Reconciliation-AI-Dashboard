@@ -1,10 +1,12 @@
 // ============================================================================
-// TATA STEEL | KIM EQUIPMENT MAINTENANCE — CAP RECONCILIATION DASHBOARD v5.0
-// Clean Segregated Views • Unified Controls • Interactive Visualizations
+// TATA STEEL | KIM EQUIPMENT MAINTENANCE — CAP RECONCILIATION DASHBOARD v6.0
+// Full KIM Komatsu Fleet (13 Units • 6 Equipment Types • Oct 2015 – Oct 2026)
+// Contractual HMR Slabs • FMC / NON-FMC / GET 3-Category Reconciliation
 // ============================================================================
 
 (function () {
   const DATA = window.RECON_DATA || {
+    fleetMeta: [],
     yearwiseCapValue: [],
     capConsumption: [],
     slab5AllDumper: [],
@@ -16,6 +18,9 @@
     Chart.defaults.color = '#64748b';
   }
 
+  const FLEET_MAP = {};
+  (DATA.fleetMeta || []).forEach(m => { FLEET_MAP[m.mc] = m; });
+
   const state = {
     currencyMode: 'M',
     darkMode: false,
@@ -25,7 +30,8 @@
     department: 'ALL',
     section: 'ALL',
     equipment: 'ALL',
-    mc: 'N10706',
+    model: 'ALL',
+    mc: 'ALL',
     year: 'ALL',
     slab: 'ALL',
     category: 'ALL',
@@ -36,13 +42,18 @@
     yearTableMode: 'summary',
     slabSubViz: 'bar',
     selectedSlabForUmc: 'ALL',
-    tree1SelectedYear: 'YEAR 7',
+    tree1SelectedYear: null,
     tree1SelectedRate: null,
     tree2Mode: 'year',
     tree2SelectedL1: null,
     tree2SelectedL2: null,
     decompSearch: '',
     fleetSubView: 'both',
+    fleetBenchMode: 'all_fleet',
+    unitCompMetric: 'cap_vs_fmc',
+    unitSlabTrendMetric: 'fmc',
+    unitMatrixMode: 'summary',
+    sidebarCollapsed: false,
     vmiStatusFilter: 'ALL',
     vmiSearch: '',
     vmiPage: 1,
@@ -101,6 +112,14 @@
     return state.darkMode ? '#131d31' : '#ffffff';
   }
 
+  function escHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
   // ==================== VIEW NAVIGATION ====================
   function switchView(viewId) {
     state.activeView = viewId;
@@ -115,7 +134,6 @@
       panel.classList.toggle('active', shouldShow);
     });
 
-    // Ensure Chart.js canvases resize cleanly after becoming visible
     requestAnimationFrame(() => {
       Object.values(charts).forEach(ch => {
         if (ch && typeof ch.resize === 'function') ch.resize();
@@ -127,18 +145,279 @@
 
   window.__switchView = switchView;
 
-  // ==================== SLICER INITIALIZATION ====================
+  // ==================== SLICER INITIALIZATION & BIDIRECTIONAL LINKAGE ====================
+  function populateMcSlicer() {
+    const el = document.getElementById('slicerMC');
+    if (!el) return;
+    const fleet = DATA.fleetMeta || [];
+    const filteredFleet = fleet.filter(m => {
+      if (state.equipment !== 'ALL' && m.equipment !== state.equipment) return false;
+      if (state.model !== 'ALL' && m.model !== state.model) return false;
+      return true;
+    });
+
+    let html = '';
+    if (state.equipment === 'ALL' && state.model === 'ALL') {
+      html += `<option value="ALL">All KIM Fleet (${fleet.length} Units)</option>`;
+    } else {
+      const scopeLbl = state.equipment !== 'ALL' ? state.equipment : state.model;
+      const unitWord = filteredFleet.length === 1 ? 'Unit' : 'Units';
+      html += `<option value="ALL">All ${scopeLbl} (${filteredFleet.length} ${unitWord})</option>`;
+      html += `<option value="ALL_FLEET">← Show All ${fleet.length} Fleet Units</option>`;
+    }
+
+    const groups = new Map();
+    filteredFleet.forEach(m => {
+      if (!groups.has(m.equipment)) groups.set(m.equipment, []);
+      groups.get(m.equipment).push(m);
+    });
+
+    groups.forEach((items, eq) => {
+      const stepK = (items[0].slab_step / 1000).toFixed(items[0].slab_step % 1000 ? 1 : 0) + 'k';
+      html += `<optgroup label="${eq} • ${items[0].model} (${stepK} HMR Slabs)">`;
+      items.forEach(m => {
+        html += `<option value="${m.mc}">${m.mc} — ${m.cust_no} (${m.model})</option>`;
+      });
+      html += `</optgroup>`;
+    });
+
+    el.innerHTML = html;
+
+    const validVals = new Set(['ALL', ...filteredFleet.map(m => m.mc)]);
+    if (!validVals.has(state.mc)) {
+      state.mc = 'ALL';
+    }
+    el.value = state.mc;
+  }
+
+  function renderEquipmentContextStrip() {
+    const pillsEl = document.getElementById('equipQuickPills');
+    const stripEl = document.getElementById('activeEquipmentStrip');
+    const fleet = DATA.fleetMeta || [];
+
+    if (pillsEl) {
+      const eqCounts = new Map();
+      fleet.forEach(m => { eqCounts.set(m.equipment, (eqCounts.get(m.equipment) || 0) + 1); });
+      const items = [
+        { key: 'ALL', label: `All Fleet (${fleet.length})` },
+        ...[...eqCounts.entries()].map(([eq, cnt]) => ({
+          key: eq,
+          label: `${eq.replace('WATER SPRINKLER', 'SPRINKLER')} (${cnt})`
+        }))
+      ];
+      pillsEl.innerHTML = items.map(it =>
+        `<button type="button" class="equip-pill-btn ${state.equipment === it.key ? 'active' : ''}" onclick="window.__selectEquipmentType('${it.key}')">${escHtml(it.label)}</button>`
+      ).join('');
+    }
+
+    if (stripEl) {
+      const activeUnits = fleet.filter(m => {
+        if (state.equipment !== 'ALL' && m.equipment !== state.equipment) return false;
+        if (state.model !== 'ALL' && m.model !== state.model) return false;
+        if (state.mc !== 'ALL' && m.mc !== state.mc) return false;
+        return true;
+      });
+      if (activeUnits.length === 1) {
+        const u = activeUnits[0];
+        stripEl.innerHTML = `
+          <span class="equip-meta-tag"><i class="fa-solid fa-truck-monster" style="color:var(--brand-blue);"></i> ${escHtml(u.equipment)}</span>
+          <span class="equip-meta-tag">Model: ${escHtml(u.model)}</span>
+          <span class="equip-meta-tag">M/C: ${escHtml(u.mc)} (${escHtml(u.cust_no)})</span>
+          <span class="equip-meta-tag">Slab: ${fmtNumber(u.slab_step)} HMR</span>
+        `;
+      } else if (state.equipment !== 'ALL' && activeUnits.length > 0) {
+        const models = [...new Set(activeUnits.map(u => u.model))].join(', ');
+        const mcs = activeUnits.map(u => `${u.mc} (${u.cust_no})`).join(' • ');
+        const step = activeUnits[0].slab_step;
+        stripEl.innerHTML = `
+          <span class="equip-meta-tag">Model: ${escHtml(models)}</span>
+          <span class="equip-meta-tag" title="${escHtml(mcs)}">Units: ${activeUnits.map(u => u.mc).join(', ')}</span>
+          <span class="equip-meta-tag">Slab: ${fmtNumber(step)} HMR</span>
+        `;
+      } else {
+        stripEl.innerHTML = `
+          <span class="equip-meta-tag">6 Equipment Types • 6 Models • 13 Active Units</span>
+          <span class="equip-meta-tag">Slabs: 5k / 3.5k / 3k HMR</span>
+        `;
+      }
+    }
+  }
+
+  window.__selectEquipmentType = function (eq) {
+    state.equipment = eq;
+    const eqEl = document.getElementById('slicerEquipment');
+    if (eqEl) eqEl.value = eq;
+
+    // Auto-sync Model dropdown to match Equipment Type
+    if (eq === 'ALL') {
+      state.model = 'ALL';
+    } else {
+      const modelsForEq = [...new Set((DATA.fleetMeta || []).filter(m => m.equipment === eq).map(m => m.model))];
+      state.model = modelsForEq.length === 1 ? modelsForEq[0] : 'ALL';
+    }
+    const modEl = document.getElementById('slicerModel');
+    if (modEl) modEl.value = state.model;
+
+    // Reset unit to ALL units of that equipment type (or keep valid)
+    state.mc = 'ALL';
+    state.selectedSlabForUmc = 'ALL';
+    state.vmiPage = 1;
+    populateMcSlicer();
+    populateDependentSlicers();
+    syncCrossTabEquipmentContext();
+    renderDashboard();
+  };
+
+  function populateFleetBenchmarkFilter() {
+    const el = document.getElementById('slab5DumperFilter');
+    if (!el) return;
+    if (state.fleetBenchMode === 'slab5') {
+      el.innerHTML = `
+        <option value="ALL">All 4 Dumpers</option>
+        <option value="N10706">N10706 Only</option>
+        <option value="N10710">N10710 Only</option>
+        <option value="N10711">N10711 Only</option>
+        <option value="N10712">N10712 Only</option>
+      `;
+    } else {
+      const equips = [...new Set((DATA.fleetMeta || []).map(m => m.equipment))];
+      el.innerHTML = `<option value="ALL">All Equipments (13 Units)</option>` +
+        equips.map(eq => `<option value="${eq}">${eq}</option>`).join('');
+    }
+    state.slab5Dumper = 'ALL';
+    el.value = 'ALL';
+  }
+
+  function getScopedRowsForSlicers() {
+    const matchEqMc = (r) => {
+      if (state.equipment !== 'ALL' && r.equipment !== state.equipment) return false;
+      if (state.model !== 'ALL' && r.model !== state.model) return false;
+      if (state.mc !== 'ALL' && r.mc !== state.mc) return false;
+      return true;
+    };
+    return {
+      yw: DATA.yearwiseCapValue.filter(matchEqMc),
+      cc: DATA.capConsumption.filter(matchEqMc)
+    };
+  }
+
+  function populateDependentSlicers() {
+    const { yw, cc } = getScopedRowsForSlicers();
+
+    // Cascade Operating Year dropdown
+    const years = [...new Set([
+      ...yw.map(r => r.year).filter(Boolean),
+      ...cc.map(r => r.year).filter(Boolean)
+    ])].sort((a, b) => yearSortKey(a) - yearSortKey(b));
+
+    const yrEl = document.getElementById('slicerYear');
+    if (yrEl) {
+      const yrLabel = years.length
+        ? `All Years (${years[0]}–${years[years.length - 1]})`
+        : 'All Years';
+      yrEl.innerHTML = `<option value="ALL">${yrLabel}</option>` +
+        years.map(y => `<option value="${y}">${y}</option>`).join('');
+      if (state.year !== 'ALL' && !years.includes(state.year)) {
+        state.year = 'ALL';
+      }
+      yrEl.value = state.year;
+    }
+
+    // Cascade HMR Slab dropdown with exact contractual HMR intervals for the selected equipment/unit
+    const slabIntervals = new Map();
+    const addSlab = (r) => {
+      if (!r.slab || r.slab === 'Unassigned') return;
+      if (!slabIntervals.has(r.slab)) slabIntervals.set(r.slab, new Set());
+      if (r.hmr_interval && r.hmr_interval !== 'N/A') slabIntervals.get(r.slab).add(r.hmr_interval);
+    };
+    yw.forEach(addSlab);
+    cc.forEach(addSlab);
+
+    const slabs = [...slabIntervals.keys()].sort((a, b) => slabSortKey(a) - slabSortKey(b));
+    const slEl = document.getElementById('slicerSlab');
+    if (slEl) {
+      const slLabel = slabs.length
+        ? `All Slabs (${slabs[0]}–${slabs[slabs.length - 1]})`
+        : 'All Slabs';
+      slEl.innerHTML = `<option value="ALL">${slLabel}</option>` +
+        slabs.map(s => {
+          const ivs = [...slabIntervals.get(s)];
+          const suffix = ivs.length === 1 ? ` (${ivs[0]} HMR)` : '';
+          return `<option value="${s}">${s}${suffix}</option>`;
+        }).join('');
+      if (state.slab !== 'ALL' && !slabs.includes(state.slab)) {
+        state.slab = 'ALL';
+      }
+      slEl.value = state.slab;
+    }
+  }
+
+  function syncCrossTabEquipmentContext() {
+    // 1. Sync Fleet Reconciliation Benchmark filter with global Equipment Type
+    if (state.equipment !== 'ALL') {
+      if (state.equipment !== 'DUMPER' && state.fleetBenchMode === 'slab5') {
+        state.fleetBenchMode = 'all_fleet';
+        document.querySelectorAll('#fleetBenchModePills .seg-btn').forEach(b =>
+          b.classList.toggle('active', b.getAttribute('data-bench') === 'all_fleet')
+        );
+        populateFleetBenchmarkFilter();
+      }
+      if (state.fleetBenchMode === 'all_fleet') {
+        state.slab5Dumper = state.equipment;
+        const fEl = document.getElementById('slab5DumperFilter');
+        if (fEl) fEl.value = state.equipment;
+      }
+    } else if (state.mc === 'ALL') {
+      if (state.fleetBenchMode === 'all_fleet') {
+        state.slab5Dumper = 'ALL';
+        const fEl = document.getElementById('slab5DumperFilter');
+        if (fEl) fEl.value = 'ALL';
+      }
+    } else if (state.mc !== 'ALL_DUMPERS' && FLEET_MAP[state.mc]) {
+      const eq = FLEET_MAP[state.mc].equipment;
+      if (eq !== 'DUMPER' && state.fleetBenchMode === 'slab5') {
+        state.fleetBenchMode = 'all_fleet';
+        document.querySelectorAll('#fleetBenchModePills .seg-btn').forEach(b =>
+          b.classList.toggle('active', b.getAttribute('data-bench') === 'all_fleet')
+        );
+        populateFleetBenchmarkFilter();
+      }
+      if (state.fleetBenchMode === 'all_fleet') {
+        state.slab5Dumper = eq;
+        const fEl = document.getElementById('slab5DumperFilter');
+        if (fEl) fEl.value = eq;
+      }
+    }
+
+    // 2. Sync CAP Forecast target machine & contractual presets with global selection
+    const predEl = document.getElementById('predDumper');
+    if (predEl && DATA.fleetMeta && DATA.fleetMeta.length) {
+      let targetMc = null;
+      if (state.mc !== 'ALL' && FLEET_MAP[state.mc]) {
+        targetMc = state.mc;
+      } else if (state.equipment !== 'ALL') {
+        const firstUnit = DATA.fleetMeta.find(m => m.equipment === state.equipment);
+        if (firstUnit) targetMc = firstUnit.mc;
+      } else if (state.model !== 'ALL') {
+        const firstUnit = DATA.fleetMeta.find(m => m.model === state.model);
+        if (firstUnit) targetMc = firstUnit.mc;
+      } else {
+        targetMc = DATA.fleetMeta[0].mc;
+      }
+      if (targetMc && predEl.value !== targetMc) {
+        predEl.value = targetMc;
+        syncForecastDefaultsForUnit(targetMc);
+      }
+    }
+  }
+
   function initSlicers() {
     const divisions = [...new Set(DATA.yearwiseCapValue.map(r => r.division).filter(Boolean))];
     const depts = [...new Set(DATA.yearwiseCapValue.map(r => r.department).filter(Boolean))];
     const sections = [...new Set(DATA.yearwiseCapValue.map(r => r.section).filter(Boolean))];
-    const equips = [...new Set(DATA.yearwiseCapValue.map(r => r.equipment).filter(Boolean))];
-    const years = [...new Set([
-      ...DATA.yearwiseCapValue.map(r => r.year).filter(Boolean),
-      ...DATA.capConsumption.map(r => r.year).filter(Boolean)
-    ])].sort((a, b) => yearSortKey(a) - yearSortKey(b));
-    const slabs = [...new Set(DATA.capConsumption.map(r => r.slab).filter(Boolean))]
-      .sort((a, b) => slabSortKey(a) - slabSortKey(b));
+    const fleet = DATA.fleetMeta || [];
+    const equips = [...new Set(fleet.map(m => m.equipment).filter(Boolean))];
+    const models = [...new Set(fleet.map(m => m.model).filter(Boolean))];
 
     const fillSelect = (id, items, allLabel) => {
       const el = document.getElementById(id);
@@ -150,9 +429,32 @@
     fillSelect('slicerDivision', divisions, 'All (Raw Material)');
     fillSelect('slicerDepartment', depts, 'All (OMQ)');
     fillSelect('slicerSection', sections, 'All Sections');
-    fillSelect('slicerEquipment', equips, 'All Equipments');
-    fillSelect('slicerYear', years, 'All Years (YEAR 1–10)');
-    fillSelect('slicerSlab', slabs, 'All Slabs (SLAB 1–7)');
+    fillSelect('slicerModel', models, `All Models (${models.length})`);
+
+    // Populate Equipment Type with linked Model & unit count for crystal clarity
+    const eqEl = document.getElementById('slicerEquipment');
+    if (eqEl) {
+      eqEl.innerHTML = `<option value="ALL">All Equipments (${equips.length} Types)</option>` +
+        equips.map(eq => {
+          const eqUnits = fleet.filter(m => m.equipment === eq);
+          const mod = eqUnits[0] ? eqUnits[0].model : '';
+          const uWord = eqUnits.length === 1 ? 'Unit' : 'Units';
+          return `<option value="${eq}">${eq} — ${mod} (${eqUnits.length} ${uWord})</option>`;
+        }).join('');
+    }
+
+    populateMcSlicer();
+    populateDependentSlicers();
+    populateFleetBenchmarkFilter();
+
+    // Populate Forecast target machine dropdown with all 13 units (including Machine No.)
+    const predEl = document.getElementById('predDumper');
+    if (predEl && fleet.length) {
+      predEl.innerHTML = fleet.map(m =>
+        `<option value="${m.mc}">${m.equipment} • ${m.model} • ${m.mc} (${m.cust_no})</option>`
+      ).join('');
+      syncForecastDefaultsForUnit(predEl.value);
+    }
   }
 
   function getFilteredData() {
@@ -164,28 +466,26 @@
       if (state.department !== 'ALL' && r.department !== state.department) return false;
       if (state.section !== 'ALL' && r.section !== state.section) return false;
       if (state.equipment !== 'ALL' && r.equipment !== state.equipment) return false;
-      if (state.mc === 'ALL_DUMPERS') {
-        if (!['N10706', 'N10710', 'N10711', 'N10712'].includes(r.mc)) return false;
-      } else if (state.mc !== 'ALL' && r.mc !== state.mc) {
-        return false;
-      }
+      if (state.model !== 'ALL' && r.model !== state.model) return false;
+      if (state.mc !== 'ALL' && r.mc !== state.mc) return false;
       if (state.year !== 'ALL' && r.year !== state.year) return false;
+      if (state.slab !== 'ALL' && r.slab !== state.slab) return false;
       if (q) {
-        const hay = `${r.mc} ${r.year} ${r.equipment} ${r.section} ${r.cost_hr}`.toLowerCase();
+        const hay = `${r.mc} ${r.cust_no || ''} ${r.model} ${r.year} ${r.slab} ${r.hmr_interval} ${r.equipment} ${r.section} ${r.cost_hr}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
 
     const cc = DATA.capConsumption.filter(r => {
-      if (state.mc !== 'ALL' && state.mc !== 'ALL_DUMPERS' && state.mc !== 'N10706') {
-        if (r.mc !== state.mc) return false;
-      }
+      if (state.equipment !== 'ALL' && r.equipment !== state.equipment) return false;
+      if (state.model !== 'ALL' && r.model !== state.model) return false;
+      if (state.mc !== 'ALL' && r.mc !== state.mc) return false;
       if (state.year !== 'ALL' && r.year !== state.year) return false;
       if (state.slab !== 'ALL' && r.slab !== state.slab) return false;
       if (state.category !== 'ALL' && r.category !== state.category) return false;
       if (q) {
-        const hay = `${r.material} ${r.description} ${r.slab} ${r.year} ${r.po_no} ${r.inv_no} ${r.category}`.toLowerCase();
+        const hay = `${r.mc} ${r.cust_no || ''} ${r.model} ${r.equipment} ${r.material} ${r.description} ${r.slab} ${r.year} ${r.po_no} ${r.inv_no} ${r.category}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -205,53 +505,71 @@
     const totalParity = yw.reduce((s, r) => s + (r.parity || 0), 0);
 
     const capOnlyRows = cc.filter(r => r.category === 'Cap Consumption');
-    const nonCapRows = cc.filter(r => r.category !== 'Cap Consumption');
+    const nonCapRows = cc.filter(r => r.category === 'NON-Cap Consumption');
+    const getRows = cc.filter(r => r.category === 'GET');
     const totalCapCons = capOnlyRows.reduce((s, r) => s + (r.total_consumption || 0), 0);
     const totalNonCapCons = nonCapRows.reduce((s, r) => s + (r.total_consumption || 0), 0);
-    const totalAllCons = cc.reduce((s, r) => s + (r.total_consumption || 0), 0);
+    const totalGetCons = getRows.reduce((s, r) => s + (r.total_consumption || 0), 0);
+    const totalAllCons = totalCapCons + totalNonCapCons + totalGetCons;
 
     const netVariance = totalCapValue - totalCapCons;
     const capSharePct = totalAllCons > 0 ? (totalCapCons / totalAllCons) * 100 : 0;
-    const nonCapSharePct = totalAllCons > 0 ? (totalNonCapCons / totalAllCons) * 100 : 0;
     const utilizationPct = totalCapValue > 0 ? (totalCapCons / totalCapValue) * 100 : 0;
 
-    // Header Status Chip
-    const mcText = state.mc === 'ALL_DUMPERS' ? 'All 4 Dumpers' : `${state.mc} (HD785-7)`;
+    // Header Status Chip + Live Equipment Context Strip
+    renderEquipmentContextStrip();
+    let scopeText = '';
+    if (state.mc !== 'ALL') {
+      const m = FLEET_MAP[state.mc];
+      scopeText = m ? `${m.equipment} • ${m.mc} (${m.cust_no} • ${m.model})` : state.mc;
+    } else if (state.equipment !== 'ALL') {
+      scopeText = `All ${state.equipment}${state.model !== 'ALL' ? ` (${state.model})` : ''}`;
+    } else {
+      scopeText = `All KIM Fleet (${(DATA.fleetMeta || []).length} Units)`;
+    }
     const yrText = state.year === 'ALL' ? 'All Years' : state.year;
     const slText = state.slab === 'ALL' ? '' : ` • ${state.slab}`;
-    document.getElementById('activeFilterSummary').textContent = `${mcText} • ${yrText}${slText}`;
-    document.getElementById('recordCountBadge').textContent = `${yw.length} SMR Logs • ${cc.length} PO Lines`;
+    document.getElementById('activeFilterSummary').textContent = `${scopeText} • ${yrText}${slText}`;
+    document.getElementById('recordCountBadge').textContent = `${fmtNumber(yw.length)} SMR Logs • ${fmtNumber(cc.length)} PO Lines`;
+
+    const sideScope = document.getElementById('sidebarFleetScopeLabel');
+    if (sideScope) sideScope.innerHTML = `<i class="fa-solid fa-location-dot"></i> ${escHtml(scopeText)}`;
 
     // Row 1 Top 4 KPI Cards
     document.getElementById('kpiCapValue').textContent = fmtCurrency(totalCapValue);
-    document.getElementById('kpiCapValueSub').textContent = `Parity Σ ${totalParity.toFixed(2)} • ₹${fmtIndianExact(totalCapValue)}`;
+    document.getElementById('kpiCapValueSub').textContent = `₹${fmtIndianExact(totalCapValue)} • Parity Σ ${totalParity.toFixed(1)}`;
 
     document.getElementById('kpiCapConsumption').textContent = fmtCurrency(totalCapCons);
-    document.getElementById('kpiCapConsSub').textContent = `${capSharePct.toFixed(1)}% of Total Spend`;
+    document.getElementById('kpiCapConsSub').textContent = `${capSharePct.toFixed(1)}% of Total Spend (FMC)`;
 
     document.getElementById('kpiTotalConsumption').textContent = fmtCurrency(totalAllCons);
-    document.getElementById('kpiNonCapSub').textContent = `Non-Cap: ${fmtCurrency(totalNonCapCons)} (${nonCapSharePct.toFixed(1)}%)`;
+    document.getElementById('kpiNonCapSub').textContent =
+      `Non-Cap: ${fmtCurrency(totalNonCapCons)} • GET: ${fmtCurrency(totalGetCons)}`;
 
     document.getElementById('kpiRunHours').textContent = `${fmtNumber(totalRunHrs)} Hrs`;
-    document.getElementById('kpiEndSmrSub').textContent = `Max SMR: ${fmtNumber(maxEndSmr)} • Σ ${(totalEndSmr / 1e6).toFixed(2)}M`;
+    document.getElementById('kpiEndSmrSub').textContent = `Peak SMR: ${fmtNumber(maxEndSmr)} • Σ ${(totalEndSmr / 1e6).toFixed(2)}M`;
 
     // Row 2 Stacked Mini Cards
     const activeYears = [...new Set(cc.map(r => r.year).concat(yw.map(r => r.year)).filter(Boolean))].sort((a, b) => yearSortKey(a) - yearSortKey(b));
-    const activeSlabs = [...new Set(cc.map(r => r.slab).filter(Boolean))].sort((a, b) => slabSortKey(a) - slabSortKey(b));
+    const activeSlabs = [...new Set(yw.map(r => r.slab).concat(cc.map(r => r.slab)).filter(s => s && s !== 'Unassigned'))].sort((a, b) => slabSortKey(a) - slabSortKey(b));
 
-    document.getElementById('miniFirstYearSlab').textContent = `${activeYears[0] || 'YEAR 1'} • ${activeSlabs[0] || 'SLAB 1'}`;
-    document.getElementById('miniSpanText').textContent = `${activeYears.length} Operating Years • ${activeSlabs.length} HMR Slabs`;
+    document.getElementById('miniFirstYearSlab').textContent = `${activeYears[0] || 'YEAR 1'} → ${activeYears[activeYears.length - 1] || 'YEAR 12'}`;
+    document.getElementById('miniSpanText').textContent = `${activeYears.length} Operating Years • ${activeSlabs.length} Contractual Slabs`;
 
     document.getElementById('miniNetVariance').textContent = fmtCurrency(netVariance);
     document.getElementById('miniVariancePct').textContent =
-      `${utilizationPct.toFixed(1)}% Budget Utilization (${netVariance >= 0 ? 'Surplus' : 'Overrun'})`;
+      `${utilizationPct.toFixed(1)}% FMC Utilization (${netVariance >= 0 ? 'Surplus' : 'Overrun'})`;
 
-    const deficitLines = cc.filter(r => r.vmi_status < 0).length;
-    const healthyLines = cc.length - deficitLines;
-    const healthyPct = cc.length > 0 ? Math.round((healthyLines / cc.length) * 100) : 100;
+    const trackedVmi = cc.filter(r => r.vmi_status !== null && r.vmi_status !== undefined);
+    const deficitLines = trackedVmi.filter(r => r.vmi_status < 0).length;
+    const healthyLines = trackedVmi.length - deficitLines;
+    const healthyPct = trackedVmi.length > 0 ? Math.round((healthyLines / trackedVmi.length) * 100) : 100;
 
     document.getElementById('miniPoCount').textContent = `${fmtNumber(cc.length)} PO Lines`;
-    document.getElementById('miniVmiDeficit').textContent = `${deficitLines} Deficit Lines (VMI < 0)`;
+    document.getElementById('miniVmiDeficit').textContent =
+      trackedVmi.length > 0
+        ? `${fmtNumber(deficitLines)} VMI Deficits (${fmtNumber(trackedVmi.length)} VMI-Tracked)`
+        : `No VMI Stock Mapped for Selection`;
     document.getElementById('miniProgressBar').style.width = `${healthyPct}%`;
 
     // Fleet & VMI Tab KPI Strip
@@ -261,23 +579,86 @@
 
     // Blue Banner
     document.getElementById('bannerCapVal').textContent = fmtCurrency(totalCapValue);
-    document.getElementById('bannerCapDelta').textContent = `${fmtNumber(totalRunHrs)} Run Hrs • Σ Parity ${totalParity.toFixed(2)}`;
+    document.getElementById('bannerCapDelta').textContent = `${fmtNumber(totalRunHrs)} Run Hrs • ${new Set(yw.map(r => r.mc)).size} Active Units`;
     document.getElementById('bannerCapCons').textContent = fmtCurrency(totalCapCons);
-    document.getElementById('bannerConsDelta').textContent = `Total ${fmtCurrency(totalAllCons)} • Gap ${fmtCurrency(netVariance)}`;
+    document.getElementById('bannerConsDelta').textContent = `Total ${fmtCurrency(totalAllCons)} • FMC Gap ${fmtCurrency(netVariance)}`;
 
     renderBannerSparkBars(yw, cc);
-    renderCategoryDonut(totalCapCons, totalNonCapCons, totalCapValue);
+    renderCategoryDonut(totalCapCons, totalNonCapCons, totalGetCons, totalCapValue);
     renderReconciliationSpline(yw, cc);
     renderSlabCapComparison(yw, cc);
+    renderUnitComparisonAndSlabTrends(yw, cc);
     renderSlabColumns(yw, cc);
     renderSmrArea(yw);
     renderYearwiseTable(yw, cc);
     renderSlabHorizontalAndDonut(cc);
-    renderSlabHmrTableAndUmc(cc);
+    renderSlabHmrTableAndUmc(yw, cc);
     renderSidebarAndDecompTrees(yw, cc);
     renderVmiExplorer(cc);
     renderSlab5FleetSection();
     runPredictionCalculator();
+    window.dispatchEvent(new CustomEvent('kim-dashboard-updated'));
+  }
+
+  // ==================== SHARED SLAB RECONCILIATION HELPER ====================
+  // Uses exact contractual slab column from Yearwise cap value & Cap Consumption
+  function computeSlabReconciliation(yw, cc) {
+    const map = {};
+
+    const ensure = (slabKey) => {
+      if (!map[slabKey]) {
+        map[slabKey] = {
+          key: slabKey,
+          intervals: new Set(),
+          capValue: 0,
+          capCons: 0,
+          nonCap: 0,
+          getSpend: 0,
+          runHrs: 0,
+          poCount: 0
+        };
+      }
+      return map[slabKey];
+    };
+
+    yw.forEach(r => {
+      if (!r.slab) return;
+      const g = ensure(r.slab);
+      if (r.hmr_interval && r.hmr_interval !== 'N/A') g.intervals.add(r.hmr_interval);
+      g.capValue += (r.cap_value || 0);
+      g.runHrs += (r.run_hrs || 0);
+    });
+
+    cc.forEach(r => {
+      if (!r.slab || r.slab === 'Unassigned') return;
+      const g = ensure(r.slab);
+      if (r.hmr_interval && r.hmr_interval !== 'N/A') g.intervals.add(r.hmr_interval);
+      if (r.category === 'Cap Consumption') g.capCons += (r.total_consumption || 0);
+      else if (r.category === 'GET') g.getSpend += (r.total_consumption || 0);
+      else g.nonCap += (r.total_consumption || 0);
+      g.poCount += 1;
+    });
+
+    return Object.values(map)
+      .sort((a, b) => slabSortKey(a.key) - slabSortKey(b.key))
+      .map(g => {
+        const ivArr = [...g.intervals];
+        const hmrDisplay = ivArr.length === 1 ? ivArr[0] : (ivArr.length > 1 ? ivArr.join(' / ') : '—');
+        const label = ivArr.length === 1 ? `${g.key} (${ivArr[0]})` : g.key;
+        return {
+          key: g.key,
+          label,
+          hmrDisplay,
+          capValue: g.capValue,
+          capCons: g.capCons,
+          nonCap: g.nonCap,
+          getSpend: g.getSpend,
+          totalCons: g.capCons + g.nonCap + g.getSpend,
+          variance: g.capValue - g.capCons,
+          runHrs: g.runHrs,
+          poCount: g.poCount
+        };
+      });
   }
 
   // ==================== VISUALIZATIONS ====================
@@ -289,7 +670,7 @@
 
     document.getElementById('sparkBarsCapValue').innerHTML = years.map(y => {
       const val = byYearVal[y] || 0;
-      const h = Math.max(10, Math.round((val / maxY) * 60));
+      const h = Math.max(8, Math.round((val / maxY) * 60));
       return `<div class="spark-col" title="${y}: ${fmtCurrency(val)}">
         <div class="spark-bar" style="height:${h}px;"></div>
         <span class="spark-lbl">${y.replace('YEAR ', 'Y')}</span>
@@ -297,13 +678,16 @@
     }).join('');
 
     const bySlabCons = {};
-    cc.forEach(r => { bySlabCons[r.slab] = (bySlabCons[r.slab] || 0) + (r.total_consumption || 0); });
+    cc.forEach(r => {
+      if (!r.slab || r.slab === 'Unassigned') return;
+      bySlabCons[r.slab] = (bySlabCons[r.slab] || 0) + (r.total_consumption || 0);
+    });
     const slabs = Object.keys(bySlabCons).sort((a, b) => slabSortKey(a) - slabSortKey(b));
     const maxS = Math.max(...Object.values(bySlabCons), 1);
 
     document.getElementById('sparkBarsCapCons').innerHTML = slabs.map(s => {
       const val = bySlabCons[s] || 0;
-      const h = Math.max(10, Math.round((val / maxS) * 60));
+      const h = Math.max(8, Math.round((val / maxS) * 60));
       return `<div class="spark-col" title="${s}: ${fmtCurrency(val)}">
         <div class="spark-bar" style="height:${h}px;"></div>
         <span class="spark-lbl">${s.replace('SLAB ', 'S')}</span>
@@ -311,25 +695,26 @@
     }).join('');
   }
 
-  // Clean Single-Ring Donut Chart with Centered Total
-  function renderCategoryDonut(capCons, nonCapCons, capValue) {
+  // 3-Category Spend Donut Chart
+  function renderCategoryDonut(capCons, nonCapCons, getCons, capValue) {
     const ctx = document.getElementById('chartCategoryDonut');
     if (!ctx) return;
     if (charts.categoryDonut) charts.categoryDonut.destroy();
 
-    const total = capCons + nonCapCons;
+    const total = capCons + nonCapCons + getCons;
     const capPct = total > 0 ? ((capCons / total) * 100).toFixed(1) : '0.0';
     const nonCapPct = total > 0 ? ((nonCapCons / total) * 100).toFixed(1) : '0.0';
+    const getPct = total > 0 ? ((getCons / total) * 100).toFixed(1) : '0.0';
 
     document.getElementById('donutCenterTotal').textContent = fmtCurrency(total);
 
     charts.categoryDonut = new Chart(ctx, {
       type: 'doughnut',
       data: {
-        labels: ['Cap Consumption', 'NON-Cap Consumption'],
+        labels: ['Cap Consumption (FMC)', 'NON-Cap Consumption', 'GET Spend'],
         datasets: [{
-          data: [capCons, nonCapCons],
-          backgroundColor: ['#1d6ff2', '#ef5350'],
+          data: [capCons, nonCapCons, getCons],
+          backgroundColor: ['#1d6ff2', '#ef5350', '#f59e0b'],
           borderWidth: 4,
           borderColor: surfaceColor(),
           hoverOffset: 5,
@@ -352,15 +737,19 @@
 
     document.getElementById('categoryLegendBox').innerHTML = `
       <div class="legend-row">
-        <span class="legend-left"><span class="legend-dot" style="background:#1d6ff2;"></span> Cap Consumption</span>
+        <span class="legend-left"><span class="legend-dot" style="background:#1d6ff2;"></span> Cap Consumption (FMC)</span>
         <span class="legend-val">${fmtCurrency(capCons)} (${capPct}%)</span>
       </div>
       <div class="legend-row">
-        <span class="legend-left"><span class="legend-dot" style="background:#ef5350;"></span> Non-Cap Spend</span>
+        <span class="legend-left"><span class="legend-dot" style="background:#ef5350;"></span> Non-Cap (NON-FMC)</span>
         <span class="legend-val">${fmtCurrency(nonCapCons)} (${nonCapPct}%)</span>
       </div>
       <div class="legend-row">
-        <span class="legend-left"><span class="legend-dot" style="background:#10b981;"></span> Allocated CAP Value</span>
+        <span class="legend-left"><span class="legend-dot" style="background:#f59e0b;"></span> GET (Ground Engaging)</span>
+        <span class="legend-val">${fmtCurrency(getCons)} (${getPct}%)</span>
+      </div>
+      <div class="legend-row">
+        <span class="legend-left"><span class="legend-dot" style="background:#10b981;"></span> Allocated CAP Fund</span>
         <span class="legend-val">${fmtCurrency(capValue)}</span>
       </div>
     `;
@@ -376,90 +765,101 @@
     let seriesCapVal = [];
     let seriesCapCons = [];
     let seriesNonCap = [];
+    let seriesGet = [];
 
     if (state.trendMode === 'slab') {
-      const slabs = ['SLAB 1', 'SLAB 2', 'SLAB 3', 'SLAB 4', 'SLAB 5', 'SLAB 6', 'SLAB 7'];
-      labels = slabs;
-      slabs.forEach(s => {
-        seriesCapCons.push(cc.filter(r => r.slab === s && r.category === 'Cap Consumption').reduce((sum, r) => sum + r.total_consumption, 0));
-        seriesNonCap.push(cc.filter(r => r.slab === s && r.category !== 'Cap Consumption').reduce((sum, r) => sum + r.total_consumption, 0));
-      });
-      const slabRanges = [
-        [0, 5000], [5000, 10000], [10000, 15000],
-        [15000, 20000], [20000, 25000], [25000, 30000], [30000, 40000]
-      ];
-      slabRanges.forEach(([lo, hi]) => {
-        seriesCapVal.push(yw.filter(r => r.end_smr > lo && r.end_smr <= hi).reduce((sum, r) => sum + r.cap_value, 0));
-      });
+      const rows = computeSlabReconciliation(yw, cc);
+      labels = rows.map(r => r.key);
+      seriesCapVal = rows.map(r => r.capValue);
+      seriesCapCons = rows.map(r => r.capCons);
+      seriesNonCap = rows.map(r => r.nonCap);
+      seriesGet = rows.map(r => r.getSpend);
     } else {
-      const allYears = ['YEAR 1', 'YEAR 2', 'YEAR 3', 'YEAR 4', 'YEAR 5', 'YEAR 6', 'YEAR 7', 'YEAR 8', 'YEAR 9', 'YEAR 10'];
+      const allYears = [...new Set([
+        ...yw.map(r => r.year).filter(Boolean),
+        ...cc.map(r => r.year).filter(Boolean)
+      ])].sort((a, b) => yearSortKey(a) - yearSortKey(b));
       labels = allYears;
-      let cumVal = 0, cumCap = 0, cumNon = 0;
+      let cumVal = 0, cumCap = 0, cumNon = 0, cumGet = 0;
       allYears.forEach(y => {
         const v = yw.filter(r => r.year === y).reduce((s, r) => s + r.cap_value, 0);
         const c = cc.filter(r => r.year === y && r.category === 'Cap Consumption').reduce((s, r) => s + r.total_consumption, 0);
-        const n = cc.filter(r => r.year === y && r.category !== 'Cap Consumption').reduce((s, r) => s + r.total_consumption, 0);
+        const n = cc.filter(r => r.year === y && r.category === 'NON-Cap Consumption').reduce((s, r) => s + r.total_consumption, 0);
+        const g = cc.filter(r => r.year === y && r.category === 'GET').reduce((s, r) => s + r.total_consumption, 0);
         if (state.trendMode === 'cumulative') {
-          cumVal += v; cumCap += c; cumNon += n;
+          cumVal += v; cumCap += c; cumNon += n; cumGet += g;
           seriesCapVal.push(cumVal);
           seriesCapCons.push(cumCap);
           seriesNonCap.push(cumNon);
+          seriesGet.push(cumGet);
         } else {
           seriesCapVal.push(v);
           seriesCapCons.push(c);
           seriesNonCap.push(n);
+          seriesGet.push(g);
         }
+      });
+    }
+
+    const datasets = [
+      {
+        label: 'CAP Value (Fund)',
+        data: seriesCapVal,
+        borderColor: '#10b981',
+        backgroundColor: 'rgba(16, 185, 129, 0.08)',
+        tension: 0.35,
+        borderWidth: 2.5,
+        pointRadius: 3.5,
+        pointHoverRadius: 5,
+        pointBackgroundColor: surfaceColor(),
+        pointBorderColor: '#10b981',
+        pointBorderWidth: 2
+      },
+      {
+        label: 'CAP Consumption (FMC)',
+        data: seriesCapCons,
+        borderColor: '#ef5350',
+        backgroundColor: 'rgba(239, 83, 80, 0.08)',
+        tension: 0.35,
+        borderWidth: 2.5,
+        pointRadius: 3.5,
+        pointHoverRadius: 5,
+        pointBackgroundColor: surfaceColor(),
+        pointBorderColor: '#ef5350',
+        pointBorderWidth: 2
+      },
+      {
+        label: 'Non-Cap Spend',
+        data: seriesNonCap,
+        borderColor: '#1d6ff2',
+        borderDash: [4, 4],
+        tension: 0.35,
+        borderWidth: 1.8,
+        pointRadius: 2.5
+      }
+    ];
+
+    if (seriesGet.some(v => v > 0)) {
+      datasets.push({
+        label: 'GET Spend',
+        data: seriesGet,
+        borderColor: '#f59e0b',
+        borderDash: [3, 3],
+        tension: 0.35,
+        borderWidth: 1.8,
+        pointRadius: 2.5
       });
     }
 
     charts.spline = new Chart(ctx, {
       type: 'line',
-      data: {
-        labels,
-        datasets: [
-          {
-            label: 'CAP Value (Budget)',
-            data: seriesCapVal,
-            borderColor: '#10b981',
-            backgroundColor: 'rgba(16, 185, 129, 0.08)',
-            tension: 0.38,
-            borderWidth: 2.5,
-            pointRadius: 3.5,
-            pointHoverRadius: 5,
-            pointBackgroundColor: surfaceColor(),
-            pointBorderColor: '#10b981',
-            pointBorderWidth: 2
-          },
-          {
-            label: 'CAP Consumption (Actual)',
-            data: seriesCapCons,
-            borderColor: '#ef5350',
-            backgroundColor: 'rgba(239, 83, 80, 0.08)',
-            tension: 0.38,
-            borderWidth: 2.5,
-            pointRadius: 3.5,
-            pointHoverRadius: 5,
-            pointBackgroundColor: surfaceColor(),
-            pointBorderColor: '#ef5350',
-            pointBorderWidth: 2
-          },
-          {
-            label: 'Non-Cap Spend',
-            data: seriesNonCap,
-            borderColor: '#1d6ff2',
-            borderDash: [4, 4],
-            tension: 0.38,
-            borderWidth: 1.8,
-            pointRadius: 2.5
-          }
-        ]
-      },
+      data: { labels, datasets },
       options: {
         responsive: true,
         maintainAspectRatio: false,
         interaction: { mode: 'index', intersect: false },
         plugins: {
-          legend: { position: 'top', align: 'end', labels: { usePointStyle: true, boxWidth: 7, font: { size: 11.5 } } },
+          legend: { position: 'top', align: 'end', labels: { usePointStyle: true, boxWidth: 7, font: { size: 11 } } },
           tooltip: {
             callbacks: {
               label: (c) => `${c.dataset.label}: ${fmtCurrency(c.raw)} (₹${fmtIndianExact(c.raw)})`
@@ -482,40 +882,6 @@
     });
   }
 
-  // Shared Slab Reconciliation Helper (SLAB 1–7 aligned by 5,000 HMR SMR intervals)
-  function computeSlabReconciliation(yw, cc) {
-    const slabs = [
-      { key: 'SLAB 1', label: 'SLAB 1 (0–5k)', lo: 0, hi: 5000 },
-      { key: 'SLAB 2', label: 'SLAB 2 (5k–10k)', lo: 5000, hi: 10000 },
-      { key: 'SLAB 3', label: 'SLAB 3 (10k–15k)', lo: 10000, hi: 15000 },
-      { key: 'SLAB 4', label: 'SLAB 4 (15k–20k)', lo: 15000, hi: 20000 },
-      { key: 'SLAB 5', label: 'SLAB 5 (20k–25k)', lo: 20000, hi: 25000 },
-      { key: 'SLAB 6', label: 'SLAB 6 (25k–30k)', lo: 25000, hi: 30000 },
-      { key: 'SLAB 7', label: 'SLAB 7 (30k+)', lo: 30000, hi: Infinity }
-    ];
-
-    return slabs.map(s => {
-      const capValue = yw
-        .filter(r => r.end_smr > s.lo && r.end_smr <= s.hi)
-        .reduce((sum, r) => sum + (r.cap_value || 0), 0);
-      const capCons = cc
-        .filter(r => r.slab === s.key && r.category === 'Cap Consumption')
-        .reduce((sum, r) => sum + (r.total_consumption || 0), 0);
-      const nonCap = cc
-        .filter(r => r.slab === s.key && r.category !== 'Cap Consumption')
-        .reduce((sum, r) => sum + (r.total_consumption || 0), 0);
-      return {
-        key: s.key,
-        label: s.label,
-        capValue,
-        capCons,
-        nonCap,
-        totalCons: capCons + nonCap,
-        variance: capValue - capCons
-      };
-    });
-  }
-
   // Overview Bar Graph Comparison: Slab-wise CAP Value vs. CAP Consumption & Trend
   function renderSlabCapComparison(yw, cc) {
     const ctx = document.getElementById('chartSlabCapComparison');
@@ -528,7 +894,11 @@
     const capCons = rows.map(r => r.capCons);
     const variances = rows.map(r => r.variance);
 
-    // Highlight peak overrun slab
+    const subEl = document.getElementById('slabCompSubtitle');
+    if (subEl && rows.length) {
+      subEl.textContent = `Contractual SMR Slab CAP Value (Allocated Fund) vs. Actual FMC CAP Consumption (${rows[0].key} – ${rows[rows.length - 1].key})`;
+    }
+
     const worst = [...rows].sort((a, b) => a.variance - b.variance)[0];
     const badgeEl = document.getElementById('slabCompHighlight');
     if (badgeEl && worst) {
@@ -543,7 +913,7 @@
       datasets = [
         {
           type: 'bar',
-          label: 'Net CAP Variance (CAP Value − CAP Consumption)',
+          label: 'Net CAP Balance (CAP Fund − FMC Spend)',
           data: variances,
           backgroundColor: variances.map(v => v >= 0 ? 'rgba(16, 185, 129, 0.85)' : 'rgba(239, 83, 80, 0.85)'),
           borderColor: variances.map(v => v >= 0 ? '#10b981' : '#ef5350'),
@@ -569,7 +939,7 @@
       datasets = [
         {
           type: 'bar',
-          label: 'CAP Value (Allocated Budget)',
+          label: 'CAP Value (Allocated Fund)',
           data: capVals,
           backgroundColor: '#10b981',
           borderRadius: 6,
@@ -579,7 +949,7 @@
         },
         {
           type: 'bar',
-          label: 'CAP Consumption (Actual Spend)',
+          label: 'CAP Consumption (FMC)',
           data: capCons,
           backgroundColor: '#1d6ff2',
           borderRadius: 6,
@@ -607,7 +977,7 @@
           },
           {
             type: 'line',
-            label: 'CAP Consumption Trend',
+            label: 'FMC Spend Trend',
             data: capCons,
             borderColor: '#ef5350',
             tension: 0.36,
@@ -632,7 +1002,8 @@
         onClick: (_, els) => {
           if (els && els.length > 0) {
             state.selectedSlabForUmc = rows[els[0].index].key;
-            renderSlabHmrTableAndUmc(getFilteredData().cc);
+            const d = getFilteredData();
+            renderSlabHmrTableAndUmc(d.yw, d.cc);
           }
         },
         plugins: {
@@ -651,7 +1022,7 @@
           x: {
             border: { display: false },
             grid: { display: false },
-            ticks: { font: { size: 11, weight: '600' } }
+            ticks: { font: { size: 10.5, weight: '600' } }
           },
           y: {
             border: { display: false },
@@ -663,7 +1034,418 @@
     });
   }
 
-  // Slab Column Chart (View 2: Supports vs CAP Value, Cap vs Non-Cap Grouped, or Stacked)
+  // ==================== ROW 4: M/C SERIAL NUMBER COMPARISON & SLAB TRENDS ====================
+  function renderUnitComparisonAndSlabTrends(yw, cc) {
+    const ctxBar = document.getElementById('chartUnitComparison');
+    const ctxTrend = document.getElementById('chartUnitSlabTrends');
+    const thead = document.getElementById('theadUnitCompareMatrix');
+    const tbody = document.getElementById('tbodyUnitCompareMatrix');
+    const tfoot = document.getElementById('tfootUnitCompareMatrix');
+    if (!ctxBar || !ctxTrend || !thead || !tbody || !tfoot) return;
+
+    if (charts.unitComp) charts.unitComp.destroy();
+    if (charts.unitSlabTrends) charts.unitSlabTrends.destroy();
+
+    const fleet = DATA.fleetMeta || [];
+    const activeUnits = fleet.filter(m => {
+      if (state.equipment !== 'ALL' && m.equipment !== state.equipment) return false;
+      if (state.model !== 'ALL' && m.model !== state.model) return false;
+      if (state.mc !== 'ALL' && m.mc !== state.mc) return false;
+      return true;
+    });
+
+    const isAllFleetMode = state.equipment === 'ALL' && state.model === 'ALL' && state.mc === 'ALL';
+
+    // Collect all active slabs across filtered data
+    const slabIntervalMap = new Map();
+    const recordSlab = (r) => {
+      if (!r.slab || r.slab === 'Unassigned') return;
+      if (!slabIntervalMap.has(r.slab)) slabIntervalMap.set(r.slab, new Set());
+      if (r.hmr_interval && r.hmr_interval !== 'N/A') slabIntervalMap.get(r.slab).add(r.hmr_interval);
+    };
+    yw.forEach(recordSlab);
+    cc.forEach(recordSlab);
+    const slabs = [...slabIntervalMap.keys()].sort((a, b) => slabSortKey(a) - slabSortKey(b));
+    const slabLabels = slabs.map(s => {
+      const ivs = [...(slabIntervalMap.get(s) || [])];
+      return ivs.length === 1 ? `${s} (${ivs[0]})` : s;
+    });
+
+    // Aggregate per M/C Serial Number (and per slab within each M/C)
+    const unitStats = activeUnits.map(m => {
+      const uYw = yw.filter(r => r.mc === m.mc);
+      const uCc = cc.filter(r => r.mc === m.mc);
+      const capValue = uYw.reduce((s, r) => s + (r.cap_value || 0), 0);
+      const runHrs = uYw.reduce((s, r) => s + (r.run_hrs || 0), 0);
+      const maxSmr = uYw.reduce((mx, r) => Math.max(mx, r.end_smr || 0), 0);
+      const fmc = uCc.filter(r => r.category === 'Cap Consumption').reduce((s, r) => s + (r.total_consumption || 0), 0);
+      const nonCap = uCc.filter(r => r.category === 'NON-Cap Consumption').reduce((s, r) => s + (r.total_consumption || 0), 0);
+      const getSpend = uCc.filter(r => r.category === 'GET').reduce((s, r) => s + (r.total_consumption || 0), 0);
+      const totalSpend = fmc + nonCap + getSpend;
+      const variance = capValue - fmc;
+      const utilPct = capValue > 0 ? (fmc / capValue) * 100 : 0;
+
+      const bySlab = {};
+      slabs.forEach(s => { bySlab[s] = { capValue: 0, fmc: 0, nonCap: 0, getSpend: 0, totalSpend: 0, variance: 0 }; });
+      uYw.forEach(r => {
+        if (r.slab && bySlab[r.slab]) bySlab[r.slab].capValue += (r.cap_value || 0);
+      });
+      uCc.forEach(r => {
+        if (!r.slab || !bySlab[r.slab]) return;
+        const val = r.total_consumption || 0;
+        if (r.category === 'Cap Consumption') bySlab[r.slab].fmc += val;
+        else if (r.category === 'GET') bySlab[r.slab].getSpend += val;
+        else bySlab[r.slab].nonCap += val;
+        bySlab[r.slab].totalSpend += val;
+      });
+      let peakSlab = '—', peakVal = -1;
+      slabs.forEach(s => {
+        bySlab[s].variance = bySlab[s].capValue - bySlab[s].fmc;
+        if (bySlab[s].fmc > peakVal && bySlab[s].fmc > 0) {
+          peakVal = bySlab[s].fmc;
+          peakSlab = s;
+        }
+      });
+
+      return {
+        mc: m.mc,
+        custNo: m.cust_no || '—',
+        equipment: m.equipment,
+        model: m.model,
+        slabStep: m.slab_step,
+        label: `${m.mc} (${m.cust_no})`,
+        capValue, runHrs, maxSmr, fmc, nonCap, getSpend, totalSpend, variance, utilPct,
+        peakSlab, bySlab
+      };
+    });
+
+    // Update dynamic headings for current scope
+    const eyebrowEl = document.getElementById('unitCompareEyebrow');
+    const barTitleEl = document.getElementById('unitCompareBarTitle');
+    const barSubEl = document.getElementById('unitCompareBarSub');
+    const trendTitleEl = document.getElementById('unitSlabTrendTitle');
+    const trendSubEl = document.getElementById('unitSlabTrendSub');
+    const matTitleEl = document.getElementById('unitMatrixTitle');
+    const matSubEl = document.getElementById('unitMatrixSub');
+
+    if (isAllFleetMode) {
+      if (eyebrowEl) eyebrowEl.textContent = 'Equipment Fleet Comparison & Slab Trends (Click any Equipment Pill above for M/C Serial Number Comparison)';
+      if (barTitleEl) barTitleEl.textContent = 'Equipment-wise CAP Value vs. Consumption Comparison';
+      if (barSubEl) barSubEl.textContent = 'Click any equipment bar to drill into its individual M/C serial numbers';
+      if (trendTitleEl) trendTitleEl.textContent = 'Slab-wise Trends Across Equipment Types';
+      if (trendSubEl) trendSubEl.textContent = 'Compare slab progression across Dumpers, Dozers, Loaders, Grader & Sprinklers';
+      if (matTitleEl) matTitleEl.textContent = 'All 13 Fleet Units — Serial Number & Slab Consumption Matrix';
+      if (matSubEl) matSubEl.textContent = 'Click any M/C serial number row to isolate that machine across the dashboard';
+    } else if (state.mc === 'ALL') {
+      const eqName = state.equipment !== 'ALL' ? state.equipment : state.model;
+      const uCnt = unitStats.length;
+      if (eyebrowEl) eyebrowEl.textContent = `${eqName} — M/C Serial Number Comparison & Slab Trends (${uCnt} ${uCnt === 1 ? 'Unit' : 'Units'})`;
+      if (barTitleEl) barTitleEl.textContent = `${eqName} — M/C Serial Number Comparison`;
+      if (barSubEl) barSubEl.textContent = `Side-by-side comparison across ${unitStats.map(u => u.mc).join(', ')} (click any bar to drill into that unit)`;
+      if (trendTitleEl) trendTitleEl.textContent = `${eqName} — Slab-wise Trends by M/C Serial Number`;
+      if (trendSubEl) trendSubEl.textContent = `Compare slab-to-slab progression between ${unitStats.map(u => u.mc).join(', ')}`;
+      if (matTitleEl) matTitleEl.textContent = `${eqName} — M/C Serial Number & Slab Breakdown Matrix`;
+      if (matSubEl) matSubEl.textContent = `Click any serial number row to isolate that unit • Switch between Summary, Slab FMC & Slab CAP Fund`;
+    } else {
+      const u = unitStats[0];
+      if (eyebrowEl) eyebrowEl.textContent = `Selected Unit Breakdown — ${u ? `${u.equipment} ${u.mc} (${u.custNo})` : state.mc}`;
+      if (barTitleEl) barTitleEl.textContent = `Unit ${state.mc} — CAP Value vs. Spend Breakdown`;
+      if (barSubEl) barSubEl.innerHTML = `Isolated view for ${escHtml(state.mc)} • <a href="#" onclick="event.preventDefault(); window.__selectEquipmentType('${u ? u.equipment : 'ALL'}');" style="color:var(--brand-blue); font-weight:700;">Compare all ${u ? escHtml(u.equipment) : ''} serial numbers →</a>`;
+      if (trendTitleEl) trendTitleEl.textContent = `Unit ${state.mc} — Slab-wise Progression Trend`;
+      if (trendSubEl) trendSubEl.textContent = `Contractual ${u ? fmtNumber(u.slabStep) : ''} HMR slab curve for ${state.mc}`;
+      if (matTitleEl) matTitleEl.textContent = `Unit ${state.mc} — Summary & Slab-by-Slab Matrix`;
+      if (matSubEl) matSubEl.textContent = `Switch to All ${u ? u.equipment : 'Fleet'} to compare multiple M/C serial numbers side by side`;
+    }
+
+    // Build entities for the two charts:
+    // - In All Fleet mode: aggregate by Equipment Type (6 crisp series) for clean readability
+    // - When an Equipment Type (or specific M/C) is selected: plot each M/C Serial Number!
+    let chartEntities = [];
+    if (isAllFleetMode) {
+      const eqMap = new Map();
+      unitStats.forEach(u => {
+        if (!eqMap.has(u.equipment)) {
+          const initSlab = {};
+          slabs.forEach(s => { initSlab[s] = { capValue: 0, fmc: 0, nonCap: 0, getSpend: 0, totalSpend: 0, variance: 0 }; });
+          eqMap.set(u.equipment, {
+            id: u.equipment,
+            isEquip: true,
+            label: u.equipment.replace('WATER SPRINKLER', 'SPRINKLER'),
+            capValue: 0, fmc: 0, nonCap: 0, getSpend: 0, totalSpend: 0, variance: 0, runHrs: 0, utilPct: 0,
+            bySlab: initSlab
+          });
+        }
+        const g = eqMap.get(u.equipment);
+        g.capValue += u.capValue;
+        g.fmc += u.fmc;
+        g.nonCap += u.nonCap;
+        g.getSpend += u.getSpend;
+        g.totalSpend += u.totalSpend;
+        g.runHrs += u.runHrs;
+        slabs.forEach(s => {
+          g.bySlab[s].capValue += u.bySlab[s].capValue;
+          g.bySlab[s].fmc += u.bySlab[s].fmc;
+          g.bySlab[s].nonCap += u.bySlab[s].nonCap;
+          g.bySlab[s].getSpend += u.bySlab[s].getSpend;
+          g.bySlab[s].totalSpend += u.bySlab[s].totalSpend;
+          g.bySlab[s].variance = g.bySlab[s].capValue - g.bySlab[s].fmc;
+        });
+      });
+      chartEntities = [...eqMap.values()].map(g => {
+        g.variance = g.capValue - g.fmc;
+        g.utilPct = g.capValue > 0 ? (g.fmc / g.capValue) * 100 : 0;
+        return g;
+      });
+    } else {
+      chartEntities = unitStats.map(u => ({ ...u, id: u.mc, isEquip: false }));
+    }
+
+    // 1. LEFT CHART: Unit / Equipment Bar Comparison
+    const barLabels = chartEntities.map(e => e.label);
+    let barDatasets = [];
+    let barScales = {
+      x: { border: { display: false }, grid: { display: false }, ticks: { font: { size: 11, weight: '600' } } },
+      y: { border: { display: false }, grid: { color: gridColor() }, ticks: { callback: (v) => fmtCurrency(v), font: { size: 11 } } }
+    };
+
+    if (state.unitCompMetric === 'variance') {
+      barDatasets = [{
+        type: 'bar',
+        label: 'Net CAP Balance (Fund − FMC)',
+        data: chartEntities.map(e => e.variance),
+        backgroundColor: chartEntities.map(e => e.variance >= 0 ? 'rgba(16, 185, 129, 0.85)' : 'rgba(239, 83, 80, 0.85)'),
+        borderColor: chartEntities.map(e => e.variance >= 0 ? '#10b981' : '#ef5350'),
+        borderWidth: 1,
+        borderRadius: 6,
+        barPercentage: 0.55
+      }];
+    } else if (state.unitCompMetric === 'run_hrs') {
+      barDatasets = [
+        {
+          type: 'bar',
+          label: 'Total Run Hours',
+          data: chartEntities.map(e => e.runHrs),
+          backgroundColor: '#1d6ff2',
+          borderRadius: 6,
+          barPercentage: 0.55,
+          yAxisID: 'y'
+        },
+        {
+          type: 'line',
+          label: 'FMC Utilization (%)',
+          data: chartEntities.map(e => Number(e.utilPct.toFixed(1))),
+          borderColor: '#f59e0b',
+          backgroundColor: surfaceColor(),
+          borderWidth: 2.5,
+          pointRadius: 4,
+          tension: 0.3,
+          yAxisID: 'y1'
+        }
+      ];
+      barScales = {
+        x: { border: { display: false }, grid: { display: false }, ticks: { font: { size: 11, weight: '600' } } },
+        y: { position: 'left', border: { display: false }, grid: { color: gridColor() }, ticks: { callback: (v) => fmtNumber(v) + 'h', font: { size: 10.5 } } },
+        y1: { position: 'right', border: { display: false }, grid: { display: false }, ticks: { callback: (v) => v + '%', font: { size: 10.5 } } }
+      };
+    } else {
+      barDatasets = [
+        { label: 'CAP Value (Fund)', data: chartEntities.map(e => e.capValue), backgroundColor: '#10b981', borderRadius: 6, barPercentage: 0.72 },
+        { label: 'FMC Cap Spend', data: chartEntities.map(e => e.fmc), backgroundColor: '#1d6ff2', borderRadius: 6, barPercentage: 0.72 }
+      ];
+      if (chartEntities.some(e => e.nonCap > 0)) {
+        barDatasets.push({ label: 'Non-Cap Spend', data: chartEntities.map(e => e.nonCap), backgroundColor: '#ef5350', borderRadius: 6, barPercentage: 0.72 });
+      }
+      if (chartEntities.some(e => e.getSpend > 0)) {
+        barDatasets.push({ label: 'GET Spend', data: chartEntities.map(e => e.getSpend), backgroundColor: '#f59e0b', borderRadius: 6, barPercentage: 0.72 });
+      }
+    }
+
+    charts.unitComp = new Chart(ctxBar, {
+      type: 'bar',
+      data: { labels: barLabels, datasets: barDatasets },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        onClick: (_, els) => {
+          if (els && els.length > 0) {
+            const target = chartEntities[els[0].index];
+            if (target.isEquip) window.__selectEquipmentType(target.id);
+            else window.__focusFleetUnit(target.id);
+          }
+        },
+        plugins: {
+          legend: { position: 'top', align: 'end', labels: { usePointStyle: true, boxWidth: 7, font: { size: 11 } } },
+          tooltip: {
+            callbacks: {
+              label: (c) => {
+                if (state.unitCompMetric === 'run_hrs') {
+                  return c.dataset.yAxisID === 'y1'
+                    ? `${c.dataset.label}: ${c.raw}%`
+                    : `${c.dataset.label}: ${fmtNumber(c.raw)} Hrs`;
+                }
+                return `${c.dataset.label}: ${fmtCurrency(c.raw)} (₹${fmtIndianExact(c.raw)})`;
+              }
+            }
+          }
+        },
+        scales: barScales
+      }
+    });
+
+    // 2. RIGHT CHART: Multi-Unit Slab-wise Trend Lines
+    const palette = ['#1d6ff2', '#10b981', '#ef5350', '#f59e0b', '#8b5cf6', '#06b6d4', '#ec4899'];
+    const trendField = state.unitSlabTrendMetric === 'cap_value'
+      ? 'capValue'
+      : state.unitSlabTrendMetric === 'variance'
+        ? 'variance'
+        : state.unitSlabTrendMetric === 'total_spend'
+          ? 'totalSpend'
+          : 'fmc';
+
+    const trendDatasets = chartEntities.map((e, idx) => {
+      const col = palette[idx % palette.length];
+      return {
+        label: e.label,
+        data: slabs.map(s => e.bySlab[s] ? e.bySlab[s][trendField] : 0),
+        borderColor: col,
+        backgroundColor: col + '18',
+        tension: 0.34,
+        borderWidth: 2.5,
+        pointRadius: 3.5,
+        pointHoverRadius: 5.5,
+        pointBackgroundColor: surfaceColor(),
+        pointBorderColor: col,
+        pointBorderWidth: 2
+      };
+    });
+
+    charts.unitSlabTrends = new Chart(ctxTrend, {
+      type: 'line',
+      data: { labels: slabLabels, datasets: trendDatasets },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { position: 'top', align: 'end', labels: { usePointStyle: true, boxWidth: 7, font: { size: 11 } } },
+          tooltip: {
+            callbacks: {
+              label: (c) => `${c.dataset.label}: ${fmtCurrency(c.raw)} (₹${fmtIndianExact(c.raw)})`
+            }
+          }
+        },
+        scales: {
+          x: { border: { display: false }, grid: { display: false }, ticks: { font: { size: 10.5, weight: '600' } } },
+          y: { border: { display: false }, grid: { color: gridColor() }, ticks: { callback: (v) => fmtCurrency(v), font: { size: 11 } } }
+        }
+      }
+    });
+
+    // 3. BOTTOM MATRIX: Unit Summary OR Slab-by-Slab FMC / CAP Fund Pivot
+    if (state.unitMatrixMode === 'summary') {
+      thead.innerHTML = `
+        <tr>
+          <th>M/C Sl. No.</th>
+          <th>Model</th>
+          <th class="num">Peak SMR</th>
+          <th class="num">Run Hrs</th>
+          <th class="num">CAP Value</th>
+          <th class="num">FMC Spend</th>
+          <th class="num">Non-Cap</th>
+          <th class="num">GET</th>
+          <th class="num">Net Balance</th>
+          <th class="num">Util. %</th>
+          <th>Peak Slab</th>
+        </tr>
+      `;
+      let tHrs = 0, tCap = 0, tFmc = 0, tNon = 0, tGet = 0;
+      tbody.innerHTML = unitStats.map(u => {
+        tHrs += u.runHrs; tCap += u.capValue; tFmc += u.fmc; tNon += u.nonCap; tGet += u.getSpend;
+        const balCls = u.variance >= 0 ? 'badge-green' : 'badge-red';
+        const utilCls = u.utilPct <= 100 ? 'badge-green' : 'badge-red';
+        return `
+          <tr class="clickable" onclick="window.__focusFleetUnit('${u.mc}')">
+            <td><strong>${escHtml(u.mc)}</strong><div style="font-size:10.5px; color:var(--text-muted);">${escHtml(u.custNo)}</div></td>
+            <td style="font-size:11.5px; color:var(--text-secondary);">${escHtml(u.model)}</td>
+            <td class="num">${fmtNumber(u.maxSmr)}</td>
+            <td class="num">${fmtNumber(u.runHrs)}</td>
+            <td class="num" title="₹${fmtIndianExact(u.capValue)}">${fmtCurrency(u.capValue)}</td>
+            <td class="num" title="₹${fmtIndianExact(u.fmc)}"><strong>${fmtCurrency(u.fmc)}</strong></td>
+            <td class="num" title="₹${fmtIndianExact(u.nonCap)}">${fmtCurrency(u.nonCap)}</td>
+            <td class="num" title="₹${fmtIndianExact(u.getSpend)}">${fmtCurrency(u.getSpend)}</td>
+            <td class="num" title="₹${fmtIndianExact(u.variance)}"><span class="badge ${balCls}">${fmtCurrency(u.variance)}</span></td>
+            <td class="num"><span class="badge ${utilCls}">${u.utilPct.toFixed(1)}%</span></td>
+            <td><span class="badge badge-blue">${escHtml(u.peakSlab)}</span></td>
+          </tr>
+        `;
+      }).join('');
+
+      const tVar = tCap - tFmc;
+      const tUtil = tCap > 0 ? (tFmc / tCap) * 100 : 0;
+      tfoot.innerHTML = `
+        <tr>
+          <td>Total (${unitStats.length})</td>
+          <td>—</td>
+          <td class="num">—</td>
+          <td class="num">${fmtNumber(tHrs)}</td>
+          <td class="num" title="₹${fmtIndianExact(tCap)}">${fmtCurrency(tCap)}</td>
+          <td class="num" title="₹${fmtIndianExact(tFmc)}">${fmtCurrency(tFmc)}</td>
+          <td class="num" title="₹${fmtIndianExact(tNon)}">${fmtCurrency(tNon)}</td>
+          <td class="num" title="₹${fmtIndianExact(tGet)}">${fmtCurrency(tGet)}</td>
+          <td class="num" title="₹${fmtIndianExact(tVar)}"><span class="badge ${tVar >= 0 ? 'badge-green' : 'badge-red'}">${fmtCurrency(tVar)}</span></td>
+          <td class="num">${tUtil.toFixed(1)}%</td>
+          <td>—</td>
+        </tr>
+      `;
+    } else {
+      const field = state.unitMatrixMode === 'slab_cap' ? 'capValue' : 'fmc';
+      const totalColLabel = state.unitMatrixMode === 'slab_cap' ? 'Total CAP Fund' : 'Total FMC Spend';
+      thead.innerHTML = `
+        <tr>
+          <th>M/C Sl. No.</th>
+          <th>Machine No.</th>
+          ${slabs.map(s => `<th class="num">${escHtml(s)}</th>`).join('')}
+          <th class="num">${totalColLabel}</th>
+        </tr>
+      `;
+      const slabColTotals = {};
+      slabs.forEach(s => { slabColTotals[s] = 0; });
+      let grandTot = 0;
+
+      tbody.innerHTML = unitStats.map(u => {
+        const rowVals = slabs.map(s => u.bySlab[s] ? u.bySlab[s][field] : 0);
+        const maxRowVal = Math.max(...rowVals, 0);
+        const rowSum = rowVals.reduce((a, b) => a + b, 0);
+        grandTot += rowSum;
+        const cells = slabs.map((s, i) => {
+          const v = rowVals[i];
+          slabColTotals[s] += v;
+          const isPeak = v > 0 && v === maxRowVal;
+          return `<td class="num" style="${isPeak ? 'font-weight:700; color:var(--brand-blue);' : (v === 0 ? 'color:var(--text-muted);' : '')}">${v > 0 ? fmtCurrency(v) : '—'}</td>`;
+        }).join('');
+        return `
+          <tr class="clickable" onclick="window.__focusFleetUnit('${u.mc}')">
+            <td><strong>${escHtml(u.mc)}</strong></td>
+            <td style="color:var(--text-secondary);">${escHtml(u.custNo)}</td>
+            ${cells}
+            <td class="num"><strong>${fmtCurrency(rowSum)}</strong></td>
+          </tr>
+        `;
+      }).join('');
+
+      tfoot.innerHTML = `
+        <tr>
+          <td>Total</td>
+          <td>${unitStats.length} Unit(s)</td>
+          ${slabs.map(s => `<td class="num">${fmtCurrency(slabColTotals[s])}</td>`).join('')}
+          <td class="num"><strong>${fmtCurrency(grandTot)}</strong></td>
+        </tr>
+      `;
+    }
+  }
+
+  // Slab Column Chart (View 2: vs CAP Value, Grouped, Stacked — with GET!)
   function renderSlabColumns(yw, cc) {
     const ctx = document.getElementById('chartSlabColumns');
     if (!ctx) return;
@@ -673,18 +1455,19 @@
     const slabs = rows.map(r => r.key);
     const isStacked = state.slabChartType === 'stacked';
     const isVsCap = state.slabChartType === 'vs_cap';
+    const hasGet = rows.some(r => r.getSpend > 0);
 
     const datasets = isVsCap
       ? [
           {
-            label: 'CAP Value (Budget)',
+            label: 'CAP Value (Fund)',
             data: rows.map(r => r.capValue),
             backgroundColor: '#10b981',
             borderRadius: 6,
             barPercentage: 0.68
           },
           {
-            label: 'CAP Consumption (Actual)',
+            label: 'CAP Consumption (FMC)',
             data: rows.map(r => r.capCons),
             backgroundColor: '#1d6ff2',
             borderRadius: 6,
@@ -693,38 +1476,43 @@
         ]
       : [
           {
-            label: 'Cap Consumption',
+            label: 'Cap Consumption (FMC)',
             data: rows.map(r => r.capCons),
             backgroundColor: '#1d6ff2',
-            borderRadius: 6,
-            barPercentage: 0.62
+            borderRadius: 5,
+            barPercentage: 0.66
           },
           {
             label: 'Non-Cap Spend',
             data: rows.map(r => r.nonCap),
-            backgroundColor: '#93c5fd',
-            borderRadius: 6,
-            barPercentage: 0.62
-          }
+            backgroundColor: '#ef5350',
+            borderRadius: 5,
+            barPercentage: 0.66
+          },
+          ...(hasGet ? [{
+            label: 'GET Spend',
+            data: rows.map(r => r.getSpend),
+            backgroundColor: '#f59e0b',
+            borderRadius: 5,
+            barPercentage: 0.66
+          }] : [])
         ];
 
     charts.slabCols = new Chart(ctx, {
       type: 'bar',
-      data: {
-        labels: slabs,
-        datasets
-      },
+      data: { labels: slabs, datasets },
       options: {
         responsive: true,
         maintainAspectRatio: false,
         onClick: (_, els) => {
           if (els && els.length > 0) {
             state.selectedSlabForUmc = slabs[els[0].index];
-            renderSlabHmrTableAndUmc(getFilteredData().cc);
+            const d = getFilteredData();
+            renderSlabHmrTableAndUmc(d.yw, d.cc);
           }
         },
         plugins: {
-          legend: { position: 'top', align: 'end', labels: { usePointStyle: true, boxWidth: 7, font: { size: 11.5 } } },
+          legend: { position: 'top', align: 'end', labels: { usePointStyle: true, boxWidth: 7, font: { size: 11 } } },
           tooltip: {
             callbacks: {
               label: (c) => `${c.dataset.label}: ${fmtCurrency(c.raw)} (₹${fmtIndianExact(c.raw)})`
@@ -744,34 +1532,51 @@
     });
   }
 
-  // Monthly SMR & CAP Value Area Chart
+  // Monthly SMR & CAP Value Area Chart (Aggregated cleanly by Month across selected fleet)
   function renderSmrArea(yw) {
     const ctx = document.getElementById('chartSmrArea');
     if (!ctx) return;
     if (charts.smrArea) charts.smrArea.destroy();
 
-    const validRows = yw.filter(r => r.month);
-    const labels = validRows.map(r => r.month.slice(0, 7));
-    const values = validRows.map(r => {
-      if (state.areaMetric === 'end_smr') return r.end_smr;
-      if (state.areaMetric === 'run_hrs') return r.run_hrs;
-      return r.cap_value;
+    const byMonth = new Map();
+    yw.forEach(r => {
+      if (!r.month) return;
+      const ym = r.month.slice(0, 7);
+      if (!byMonth.has(ym)) byMonth.set(ym, { cap_value: 0, run_hrs: 0, max_smr: 0, cnt: 0 });
+      const g = byMonth.get(ym);
+      g.cap_value += (r.cap_value || 0);
+      g.run_hrs += (r.run_hrs || 0);
+      if ((r.end_smr || 0) > g.max_smr) g.max_smr = r.end_smr || 0;
+      g.cnt += 1;
     });
+
+    const sortedMonths = [...byMonth.keys()].sort();
+    const values = sortedMonths.map(ym => {
+      const g = byMonth.get(ym);
+      if (state.areaMetric === 'end_smr') return g.max_smr;
+      if (state.areaMetric === 'run_hrs') return g.run_hrs;
+      return g.cap_value;
+    });
+
+    const subEl = document.getElementById('smrAreaSubtitle');
+    if (subEl) {
+      subEl.textContent = `${sortedMonths.length} active months (${sortedMonths[0] || '—'} to ${sortedMonths[sortedMonths.length - 1] || '—'}) across ${new Set(yw.map(r => r.mc)).size} unit(s)`;
+    }
 
     const grad = ctx.getContext('2d').createLinearGradient(0, 0, 0, 260);
     grad.addColorStop(0, 'rgba(29, 111, 242, 0.34)');
     grad.addColorStop(1, 'rgba(29, 111, 242, 0.01)');
 
     const metricLabel = state.areaMetric === 'end_smr'
-      ? 'End SMR Reading (Hrs)'
+      ? 'Peak End SMR Reading (Hrs)'
       : state.areaMetric === 'run_hrs'
-        ? 'Monthly Run Hours'
+        ? 'Total Monthly Run Hours'
         : 'Monthly CAP Value (₹)';
 
     charts.smrArea = new Chart(ctx, {
       type: 'line',
       data: {
-        labels,
+        labels: sortedMonths,
         datasets: [{
           label: metricLabel,
           data: values,
@@ -799,7 +1604,7 @@
           }
         },
         scales: {
-          x: { border: { display: false }, ticks: { maxTicksLimit: 9, font: { size: 10.5 } }, grid: { display: false } },
+          x: { border: { display: false }, ticks: { maxTicksLimit: 10, font: { size: 10.5 } }, grid: { display: false } },
           y: {
             border: { display: false },
             ticks: { callback: (v) => state.areaMetric === 'cap_value' ? fmtCurrency(v) : fmtNumber(v), font: { size: 11 } },
@@ -828,25 +1633,29 @@
       const groups = new Map();
       yw.forEach(r => {
         if (!r.year) return;
-        const key = `${r.year}|||${r.cost_hr}`;
-        if (!groups.has(key)) groups.set(key, { year: r.year, cost_hr: r.cost_hr, run_hrs: 0, parity: 0, cap_value: 0 });
+        const key = `${r.year}|||${r.equipment}|||${r.cost_hr}`;
+        if (!groups.has(key)) {
+          groups.set(key, { year: r.year, equipment: r.equipment, cost_hr: r.cost_hr, run_hrs: 0, parity: 0, cap_value: 0 });
+        }
         const g = groups.get(key);
         g.run_hrs += r.run_hrs;
         g.parity += r.parity;
         g.cap_value += r.cap_value;
       });
 
-      const sorted = [...groups.values()].sort((a, b) => yearSortKey(a.year) - yearSortKey(b.year));
+      const sorted = [...groups.values()].sort((a, b) =>
+        yearSortKey(a.year) - yearSortKey(b.year) || a.equipment.localeCompare(b.equipment)
+      );
       sorted.forEach(g => {
         totRun += g.run_hrs;
         totParity += g.parity;
         totCapVal += g.cap_value;
         rowsHtml += `
           <tr>
-            <td><strong>${g.year}</strong></td>
+            <td><strong>${g.year}</strong> <span style="font-size:11px; color:var(--text-muted);">• ${g.equipment}</span></td>
             <td class="num">${fmtNumber(g.run_hrs)}</td>
             <td class="num">${g.parity.toFixed(2)}</td>
-            <td><span class="badge badge-blue">₹${g.cost_hr}</span></td>
+            <td><span class="badge badge-blue">₹${escHtml(g.cost_hr)}</span></td>
             <td class="num"><strong>₹${fmtIndianExact(g.cap_value)}</strong></td>
             <td class="num" style="color:var(--text-muted);">—</td>
             <td class="num" style="color:var(--text-muted);">—</td>
@@ -858,17 +1667,18 @@
       const byYear = new Map();
       yw.forEach(r => {
         if (!r.year) return;
-        if (!byYear.has(r.year)) byYear.set(r.year, { year: r.year, run_hrs: 0, parity: 0, rates: new Set(), cap_value: 0 });
+        if (!byYear.has(r.year)) byYear.set(r.year, { year: r.year, run_hrs: 0, parity: 0, parityCnt: 0, rates: new Set(), cap_value: 0 });
         const g = byYear.get(r.year);
         g.run_hrs += r.run_hrs;
         g.parity += r.parity;
+        g.parityCnt += 1;
         if (r.cost_hr) g.rates.add(r.cost_hr);
         g.cap_value += r.cap_value;
       });
 
       const allYears = [...new Set([...byYear.keys(), ...Object.keys(consByYear)])].sort((a, b) => yearSortKey(a) - yearSortKey(b));
       allYears.forEach(y => {
-        const g = byYear.get(y) || { year: y, run_hrs: 0, parity: 0, rates: new Set(['—']), cap_value: 0 };
+        const g = byYear.get(y) || { year: y, run_hrs: 0, parity: 0, parityCnt: 0, rates: new Set(['—']), cap_value: 0 };
         const capC = consByYear[y] || 0;
         const diff = g.cap_value - capC;
         totRun += g.run_hrs;
@@ -876,12 +1686,14 @@
         totCapVal += g.cap_value;
         totCapCons += capC;
         const badgeCls = diff >= 0 ? 'badge-green' : 'badge-red';
+        const rateList = [...g.rates];
+        const rateText = rateList.length <= 4 ? rateList.join(', ') : `${rateList.slice(0, 3).join(', ')} (+${rateList.length - 3})`;
         rowsHtml += `
           <tr class="clickable" onclick="window.__inspectYearInTree('${y}')">
             <td><strong>${y}</strong></td>
             <td class="num">${fmtNumber(g.run_hrs)}</td>
-            <td class="num">${g.parity.toFixed(2)}</td>
-            <td style="color:var(--text-secondary);">${[...g.rates].join(', ')}</td>
+            <td class="num">${g.parityCnt > 0 ? (g.parity / g.parityCnt).toFixed(2) + ' avg' : '—'}</td>
+            <td style="color:var(--text-secondary);" title="${escHtml(rateList.join(', '))}">${escHtml(rateText)}</td>
             <td class="num"><strong>₹${fmtIndianExact(g.cap_value)}</strong></td>
             <td class="num">₹${fmtIndianExact(capC)}</td>
             <td class="num"><span class="badge ${badgeCls}">${fmtCurrency(diff)}</span></td>
@@ -896,7 +1708,7 @@
       <tr>
         <td>Total</td>
         <td class="num">${fmtNumber(totRun)}</td>
-        <td class="num">${totParity.toFixed(2)}</td>
+        <td class="num">Σ ${totParity.toFixed(1)}</td>
         <td>—</td>
         <td class="num">₹${fmtIndianExact(totCapVal)}</td>
         <td class="num">₹${fmtIndianExact(totCapCons)}</td>
@@ -907,10 +1719,11 @@
 
   window.__inspectYearInTree = function (year) {
     state.tree1SelectedYear = year;
-    renderSidebarAndDecompTrees(getFilteredData().yw, getFilteredData().cc);
+    const d = getFilteredData();
+    renderSidebarAndDecompTrees(d.yw, d.cc);
   };
 
-  // Horizontal Stacked Bar + Slab Donut (Toggleable cleanly in 1 spacious card)
+  // Horizontal Stacked Bar + Slab Donut
   function renderSlabHorizontalAndDonut(cc) {
     const ctxBar = document.getElementById('chartSlabHorizontalBar');
     const ctxDonut = document.getElementById('chartSlabDonut');
@@ -921,14 +1734,16 @@
 
     const slabMap = {};
     cc.forEach(r => {
-      if (!r.slab) return;
-      if (!slabMap[r.slab]) slabMap[r.slab] = { cap: 0, nonCap: 0, total: 0 };
+      if (!r.slab || r.slab === 'Unassigned') return;
+      if (!slabMap[r.slab]) slabMap[r.slab] = { cap: 0, nonCap: 0, get: 0, total: 0 };
       if (r.category === 'Cap Consumption') slabMap[r.slab].cap += r.total_consumption;
+      else if (r.category === 'GET') slabMap[r.slab].get += r.total_consumption;
       else slabMap[r.slab].nonCap += r.total_consumption;
       slabMap[r.slab].total += r.total_consumption;
     });
 
     const sortedSlabs = Object.keys(slabMap).sort((a, b) => slabMap[b].total - slabMap[a].total);
+    const hasGet = sortedSlabs.some(s => slabMap[s].get > 0);
 
     charts.slabHoriz = new Chart(ctxBar, {
       type: 'bar',
@@ -936,7 +1751,7 @@
         labels: sortedSlabs,
         datasets: [
           {
-            label: 'Cap Consumption',
+            label: 'Cap Consumption (FMC)',
             data: sortedSlabs.map(s => slabMap[s].cap),
             backgroundColor: '#1d6ff2',
             borderRadius: 5
@@ -944,9 +1759,15 @@
           {
             label: 'Non-Cap Spend',
             data: sortedSlabs.map(s => slabMap[s].nonCap),
+            backgroundColor: '#ef5350',
+            borderRadius: 5
+          },
+          ...(hasGet ? [{
+            label: 'GET Spend',
+            data: sortedSlabs.map(s => slabMap[s].get),
             backgroundColor: '#f59e0b',
             borderRadius: 5
-          }
+          }] : [])
         ]
       },
       options: {
@@ -968,7 +1789,7 @@
       }
     });
 
-    const donutColors = ['#1d6ff2', '#0d238a', '#f59e0b', '#10b981', '#8b5cf6', '#ec4899', '#64748b'];
+    const donutColors = ['#1d6ff2', '#0d238a', '#f59e0b', '#10b981', '#8b5cf6', '#ec4899', '#06b6d4', '#f97316', '#64748b'];
     charts.slabDonut = new Chart(ctxDonut, {
       type: 'doughnut',
       data: {
@@ -997,53 +1818,45 @@
   }
 
   // Section 3: Slab HMR Matrix & Clickable UMC List
-  function renderSlabHmrTableAndUmc(cc) {
+  function renderSlabHmrTableAndUmc(yw, cc) {
     const tbody = document.getElementById('tbodySlabHmr');
     const tfoot = document.getElementById('tfootSlabHmr');
     if (!tbody || !tfoot) return;
 
-    const slabData = {};
-    cc.forEach(r => {
-      if (!r.slab) return;
-      if (!slabData[r.slab]) {
-        slabData[r.slab] = { slab: r.slab, hmr: r.hmr_interval || '', cap: 0, nonCap: 0, count: 0 };
-      }
-      if (!slabData[r.slab].hmr && r.hmr_interval) slabData[r.slab].hmr = r.hmr_interval;
-      if (r.category === 'Cap Consumption') slabData[r.slab].cap += r.total_consumption;
-      else slabData[r.slab].nonCap += r.total_consumption;
-      slabData[r.slab].count += 1;
-    });
+    const rows = computeSlabReconciliation(yw, cc);
+    const grandVal = rows.reduce((s, r) => s + r.capValue, 0);
+    const grandCap = rows.reduce((s, r) => s + r.capCons, 0);
+    const grandNonCap = rows.reduce((s, r) => s + r.nonCap, 0);
+    const grandGet = rows.reduce((s, r) => s + r.getSpend, 0);
+    const grandCount = rows.reduce((s, r) => s + r.poCount, 0);
 
-    const slabs = Object.keys(slabData).sort((a, b) => slabSortKey(a) - slabSortKey(b));
-    const grandCap = slabs.reduce((s, k) => s + slabData[k].cap, 0);
-    const grandNonCap = slabs.reduce((s, k) => s + slabData[k].nonCap, 0);
-    const grandCount = slabs.reduce((s, k) => s + slabData[k].count, 0);
-
-    tbody.innerHTML = slabs.map(k => {
-      const d = slabData[k];
-      const pct = grandCap > 0 ? ((d.cap / grandCap) * 100).toFixed(1) : '0.0';
-      const selected = state.selectedSlabForUmc === k ? 'row-selected' : '';
+    tbody.innerHTML = rows.map(d => {
+      const selected = state.selectedSlabForUmc === d.key ? 'row-selected' : '';
+      const hmrShort = d.hmrDisplay.length > 18 ? d.hmrDisplay.split(' / ')[0] + ' +' : d.hmrDisplay;
       return `
-        <tr class="clickable ${selected}" onclick="window.__selectSlabForUmc('${k}')">
-          <td><strong>${d.slab}</strong></td>
-          <td><span class="badge badge-blue">${d.hmr} HMR</span></td>
-          <td class="num"><strong>₹${fmtIndianExact(d.cap)}</strong></td>
+        <tr class="clickable ${selected}" onclick="window.__selectSlabForUmc('${d.key}')">
+          <td><strong>${d.key}</strong></td>
+          <td title="${escHtml(d.hmrDisplay)}"><span class="badge badge-blue">${escHtml(hmrShort)}</span></td>
+          <td class="num">₹${fmtIndianExact(d.capValue)}</td>
+          <td class="num"><strong>₹${fmtIndianExact(d.capCons)}</strong></td>
           <td class="num">₹${fmtIndianExact(d.nonCap)}</td>
-          <td class="num">${pct}%</td>
-          <td class="num">${d.count}</td>
+          <td class="num">₹${fmtIndianExact(d.getSpend)}</td>
+          <td class="num">${fmtNumber(d.poCount)}</td>
           <td><button class="btn btn-soft btn-sm" type="button">UMC <i class="fa-solid fa-chevron-right"></i></button></td>
         </tr>
       `;
     }).join('');
 
+    const spanLabel = rows.length ? `${rows[0].key} – ${rows[rows.length - 1].key}` : 'All Slabs';
     tfoot.innerHTML = `
       <tr class="clickable" onclick="window.__selectSlabForUmc('ALL')">
         <td>Total</td>
-        <td>0 – 30,000 HMR</td>
+        <td>${spanLabel}</td>
+        <td class="num">₹${fmtIndianExact(grandVal)}</td>
         <td class="num">₹${fmtIndianExact(grandCap)}</td>
         <td class="num">₹${fmtIndianExact(grandNonCap)}</td>
-        <td class="num">100%</td>
-        <td class="num">${grandCount}</td>
+        <td class="num">₹${fmtIndianExact(grandGet)}</td>
+        <td class="num">${fmtNumber(grandCount)}</td>
         <td>All</td>
       </tr>
     `;
@@ -1052,8 +1865,8 @@
 
     document.getElementById('selectedSlabIndicator').textContent =
       state.selectedSlabForUmc === 'ALL'
-        ? 'All Slabs (0 – 30,000 HMR)'
-        : `${state.selectedSlabForUmc} (${umcRows.length} POs)`;
+        ? `All Active Slabs (${spanLabel})`
+        : `${state.selectedSlabForUmc} (${fmtNumber(umcRows.length)} POs)`;
 
     document.getElementById('umcPreviewTitle').textContent =
       state.selectedSlabForUmc === 'ALL'
@@ -1068,12 +1881,12 @@
       grouped[key].total += r.total_consumption;
     });
 
-    const topUmc = Object.values(grouped).sort((a, b) => b.total - a.total).slice(0, 20);
+    const topUmc = Object.values(grouped).sort((a, b) => b.total - a.total).slice(0, 25);
     document.getElementById('tbodySlabUmcQuick').innerHTML = topUmc.map(u => `
       <tr>
-        <td><span class="badge badge-blue">${u.slab}</span></td>
-        <td><strong>${u.material}</strong></td>
-        <td>${u.description}</td>
+        <td><span class="badge badge-blue">${escHtml(u.slab)}</span></td>
+        <td><strong>${escHtml(u.material)}</strong></td>
+        <td>${escHtml(u.description)}</td>
         <td class="num">${fmtNumber(u.qty)}</td>
         <td class="num"><strong>₹${fmtIndianExact(u.total)}</strong></td>
       </tr>
@@ -1082,7 +1895,8 @@
 
   window.__selectSlabForUmc = function (slab) {
     state.selectedSlabForUmc = slab;
-    renderSlabHmrTableAndUmc(getFilteredData().cc);
+    const d = getFilteredData();
+    renderSlabHmrTableAndUmc(d.yw, d.cc);
   };
 
   // Section 4: Sidebar + Dual Decomposition Trees
@@ -1090,12 +1904,12 @@
     const dq = state.decompSearch.trim().toLowerCase();
 
     const slabTotals = {};
-    cc.filter(r => r.category === 'Cap Consumption').forEach(r => {
+    cc.filter(r => r.category === 'Cap Consumption' && r.slab && r.slab !== 'Unassigned').forEach(r => {
       slabTotals[r.slab] = (slabTotals[r.slab] || 0) + r.total_consumption;
     });
     const totalCap = Object.values(slabTotals).reduce((a, b) => a + b, 0) || 1;
     const sortedSlabs = Object.keys(slabTotals).sort((a, b) => slabTotals[b] - slabTotals[a]);
-    const barColors = ['#f87171', '#fbbf24', '#38bdf8', '#34d399', '#c084fc', '#f472b6', '#facc15'];
+    const barColors = ['#f87171', '#fbbf24', '#38bdf8', '#34d399', '#c084fc', '#f472b6', '#facc15', '#fb923c', '#94a3b8'];
 
     document.getElementById('sidebarSlabBars').innerHTML = sortedSlabs.map((s, idx) => {
       const val = slabTotals[s];
@@ -1117,7 +1931,7 @@
     const byYear = {};
     yw.forEach(r => {
       if (!r.year) return;
-      if (dq && !`${r.year} ${r.cost_hr} ${r.month}`.toLowerCase().includes(dq)) return;
+      if (dq && !`${r.year} ${r.mc} ${r.equipment} ${r.cost_hr} ${r.month} ${r.slab}`.toLowerCase().includes(dq)) return;
       if (!byYear[r.year]) byYear[r.year] = { total: 0, rows: [] };
       byYear[r.year].total += r.cap_value;
       byYear[r.year].rows.push(r);
@@ -1144,14 +1958,14 @@
     const yRows = (state.tree1SelectedYear && byYear[state.tree1SelectedYear]) ? byYear[state.tree1SelectedYear].rows : [];
     const byRate = {};
     yRows.forEach(r => {
-      const k = `₹${r.cost_hr}/Hr • Parity ${r.parity}`;
+      const k = `${r.equipment} • ₹${r.cost_hr}/Hr • P ${r.parity}`;
       if (!byRate[k]) byRate[k] = { total: 0, hrs: 0, rows: [] };
       byRate[k].total += r.cap_value;
       byRate[k].hrs += r.run_hrs;
       byRate[k].rows.push(r);
     });
 
-    const rateKeys = Object.keys(byRate).sort((a, b) => byRate[b].total - byRate[a].total);
+    const rateKeys = Object.keys(byRate).sort((a, b) => byRate[b].total - byRate[a].total).slice(0, 30);
     if (!state.tree1SelectedRate || !byRate[state.tree1SelectedRate]) state.tree1SelectedRate = rateKeys[0] || null;
     const maxR = Math.max(...rateKeys.map(k => byRate[k].total), 1);
 
@@ -1161,17 +1975,17 @@
       return `
         <div class="tree-node ${state.tree1SelectedRate === k ? 'active' : ''}" onclick="window.__tree1SelectRate('${k.replace(/'/g, "\\'")}')">
           <div class="tree-progress"><div class="tree-progress-fill" style="width:${w}%;"></div></div>
-          <div class="tree-node-top"><span>${k}</span><span>${fmtNumber(d.hrs)}h</span></div>
+          <div class="tree-node-top"><span>${escHtml(k)}</span><span>${fmtNumber(d.hrs)}h</span></div>
           <div class="tree-node-sub">₹${fmtIndianExact(d.total)}</div>
         </div>
       `;
     }).join('');
 
-    const mRows = (state.tree1SelectedRate && byRate[state.tree1SelectedRate]) ? byRate[state.tree1SelectedRate].rows : yRows;
+    const mRows = ((state.tree1SelectedRate && byRate[state.tree1SelectedRate]) ? byRate[state.tree1SelectedRate].rows : yRows).slice(0, 50);
     document.getElementById('tree1ColMonths').innerHTML = mRows.map(r => `
       <div class="tree-node">
-        <div class="tree-node-top"><span>${r.month || r.year}</span><span class="badge badge-blue">${fmtNumber(r.run_hrs)} Hrs</span></div>
-        <div class="tree-node-sub">SMR ${fmtNumber(r.start_smr)} → ${fmtNumber(r.end_smr)} • ₹${fmtIndianExact(r.cap_value)}</div>
+        <div class="tree-node-top"><span>${r.mc} • ${r.month || r.year}</span><span class="badge badge-blue">${fmtNumber(r.run_hrs)} Hrs</span></div>
+        <div class="tree-node-sub">${r.slab} (${r.hmr_interval}) • SMR ${fmtNumber(r.start_smr)} → ${fmtNumber(r.end_smr)} • ₹${fmtIndianExact(r.cap_value)}</div>
       </div>
     `).join('');
 
@@ -1182,7 +1996,7 @@
     const byL1 = {};
     cc.forEach(r => {
       const k = r[l1Key] || 'Other';
-      if (dq && !`${r.year} ${r.slab} ${r.material} ${r.description}`.toLowerCase().includes(dq)) return;
+      if (dq && !`${r.mc} ${r.year} ${r.slab} ${r.material} ${r.description} ${r.category}`.toLowerCase().includes(dq)) return;
       if (!byL1[k]) byL1[k] = { total: 0, rows: [] };
       byL1[k].total += r.total_consumption;
       byL1[k].rows.push(r);
@@ -1200,7 +2014,7 @@
       return `
         <div class="tree-node ${state.tree2SelectedL1 === k ? 'active' : ''}" onclick="window.__tree2SelectL1('${k}')">
           <div class="tree-progress"><div class="tree-progress-fill navy" style="width:${w}%;"></div></div>
-          <div class="tree-node-top"><span>${k}</span><i class="fa-solid fa-chevron-right" style="font-size:10px; opacity:0.5;"></i></div>
+          <div class="tree-node-top"><span>${escHtml(k)}</span><i class="fa-solid fa-chevron-right" style="font-size:10px; opacity:0.5;"></i></div>
           <div class="tree-node-sub">₹${fmtIndianExact(val)}</div>
         </div>
       `;
@@ -1216,7 +2030,7 @@
       byMat[m].rows.push(r);
     });
 
-    const matKeys = Object.keys(byMat).sort((a, b) => byMat[b].total - byMat[a].total).slice(0, 20);
+    const matKeys = Object.keys(byMat).sort((a, b) => byMat[b].total - byMat[a].total).slice(0, 25);
     if (!state.tree2SelectedL2 || !byMat[state.tree2SelectedL2]) state.tree2SelectedL2 = matKeys[0] || null;
     const maxM = Math.max(...matKeys.map(m => byMat[m].total), 1);
 
@@ -1226,45 +2040,52 @@
       return `
         <div class="tree-node ${state.tree2SelectedL2 === m ? 'active' : ''}" onclick="window.__tree2SelectL2('${m.replace(/'/g, "\\'")}')">
           <div class="tree-progress"><div class="tree-progress-fill navy" style="width:${w}%;"></div></div>
-          <div class="tree-node-top"><span>${m}</span><span>Qty ${fmtNumber(d.qty)}</span></div>
+          <div class="tree-node-top"><span>${escHtml(m)}</span><span>Qty ${fmtNumber(d.qty)}</span></div>
           <div class="tree-node-sub">₹${fmtIndianExact(d.total)}</div>
         </div>
       `;
     }).join('');
 
-    const mItems = (state.tree2SelectedL2 && byMat[state.tree2SelectedL2]) ? byMat[state.tree2SelectedL2].rows : [];
-    document.getElementById('tree2ColLevel3').innerHTML = mItems.map(r => `
-      <div class="tree-node">
-        <div class="tree-node-top">
-          <span>${r.description}</span>
-          <span class="badge ${r.vmi_status < 0 ? 'badge-red' : 'badge-green'}">VMI ${r.vmi_status}</span>
+    const mItems = ((state.tree2SelectedL2 && byMat[state.tree2SelectedL2]) ? byMat[state.tree2SelectedL2].rows : []).slice(0, 40);
+    document.getElementById('tree2ColLevel3').innerHTML = mItems.map(r => {
+      const vmiBadge = r.vmi_status === null || r.vmi_status === undefined
+        ? `<span class="badge badge-blue">${escHtml(r.mc)}</span>`
+        : `<span class="badge ${r.vmi_status < 0 ? 'badge-red' : 'badge-green'}">VMI ${r.vmi_status}</span>`;
+      return `
+        <div class="tree-node">
+          <div class="tree-node-top">
+            <span>${escHtml(r.description)}</span>
+            ${vmiBadge}
+          </div>
+          <div class="tree-node-sub">${escHtml(r.mc)} • ${escHtml(r.slab)} (${escHtml(r.hmr_interval)}) • Qty ${r.qty} • ₹${fmtIndianExact(r.total_consumption)}</div>
         </div>
-        <div class="tree-node-sub">${r.slab} (${r.hmr_interval}) • Qty ${r.qty} • ₹${fmtIndianExact(r.total_consumption)}</div>
-      </div>
-    `).join('');
+      `;
+    }).join('');
   }
 
-  window.__tree1SelectYear = (y) => { state.tree1SelectedYear = y; state.tree1SelectedRate = null; renderSidebarAndDecompTrees(getFilteredData().yw, getFilteredData().cc); };
-  window.__tree1SelectRate = (r) => { state.tree1SelectedRate = r; renderSidebarAndDecompTrees(getFilteredData().yw, getFilteredData().cc); };
-  window.__tree2SelectL1 = (k) => { state.tree2SelectedL1 = k; state.tree2SelectedL2 = null; renderSidebarAndDecompTrees(getFilteredData().yw, getFilteredData().cc); };
-  window.__tree2SelectL2 = (m) => { state.tree2SelectedL2 = m; renderSidebarAndDecompTrees(getFilteredData().yw, getFilteredData().cc); };
+  window.__tree1SelectYear = (y) => { state.tree1SelectedYear = y; state.tree1SelectedRate = null; const d = getFilteredData(); renderSidebarAndDecompTrees(d.yw, d.cc); };
+  window.__tree1SelectRate = (r) => { state.tree1SelectedRate = r; const d = getFilteredData(); renderSidebarAndDecompTrees(d.yw, d.cc); };
+  window.__tree2SelectL1 = (k) => { state.tree2SelectedL1 = k; state.tree2SelectedL2 = null; const d = getFilteredData(); renderSidebarAndDecompTrees(d.yw, d.cc); };
+  window.__tree2SelectL2 = (m) => { state.tree2SelectedL2 = m; const d = getFilteredData(); renderSidebarAndDecompTrees(d.yw, d.cc); };
   window.__tree2FocusSlab = (s) => {
     state.tree2Mode = 'slab';
     state.tree2SelectedL1 = s;
     state.tree2SelectedL2 = null;
     document.querySelectorAll('#decompRightModePills .seg-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-tree') === 'slab'));
-    renderSidebarAndDecompTrees(getFilteredData().yw, getFilteredData().cc);
+    const d = getFilteredData();
+    renderSidebarAndDecompTrees(d.yw, d.cc);
   };
 
   // Page 2: VMI Explorer
   function renderVmiExplorer(cc) {
     const vq = state.vmiSearch.trim().toLowerCase();
     const filtered = cc.filter(r => {
-      if (state.vmiStatusFilter === 'DEFICIT' && !(r.vmi_status < 0)) return false;
-      if (state.vmiStatusFilter === 'ZERO' && !(r.vmi_status === 0)) return false;
-      if (state.vmiStatusFilter === 'POSITIVE' && !(r.vmi_status > 0)) return false;
+      const hasVmi = r.vmi_status !== null && r.vmi_status !== undefined;
+      if (state.vmiStatusFilter === 'DEFICIT' && !(hasVmi && r.vmi_status < 0)) return false;
+      if (state.vmiStatusFilter === 'ZERO' && !(hasVmi && r.vmi_status === 0)) return false;
+      if (state.vmiStatusFilter === 'POSITIVE' && !(hasVmi && r.vmi_status > 0)) return false;
       if (vq) {
-        const hay = `${r.material} ${r.description} ${r.slab} ${r.year} ${r.po_no} ${r.category}`.toLowerCase();
+        const hay = `${r.mc} ${r.model} ${r.material} ${r.description} ${r.slab} ${r.year} ${r.po_no} ${r.category}`.toLowerCase();
         if (!hay.includes(vq)) return false;
       }
       return true;
@@ -1276,90 +2097,172 @@
     const pageRows = filtered.slice(start, start + state.vmiPageSize);
 
     document.getElementById('vmiPaginationInfo').textContent =
-      `Showing ${filtered.length ? start + 1 : 0}–${Math.min(filtered.length, start + state.vmiPageSize)} of ${filtered.length} records (Page ${state.vmiPage}/${totalPages})`;
+      `Showing ${filtered.length ? fmtNumber(start + 1) : 0}–${fmtNumber(Math.min(filtered.length, start + state.vmiPageSize))} of ${fmtNumber(filtered.length)} records (Page ${state.vmiPage}/${totalPages})`;
 
     document.getElementById('tbodyVmiExplorer').innerHTML = pageRows.map(r => {
-      const vmiBadge = r.vmi_status < 0
-        ? `<span class="badge badge-red">${r.vmi_status} Deficit</span>`
-        : r.vmi_status === 0
-          ? `<span class="badge badge-amber">0 Zero</span>`
-          : `<span class="badge badge-green">+${r.vmi_status} Stock</span>`;
+      let vmiBadge = `<span class="badge" style="background:var(--bg-subtle); color:var(--text-muted);">N/A</span>`;
+      if (r.vmi_status !== null && r.vmi_status !== undefined) {
+        vmiBadge = r.vmi_status < 0
+          ? `<span class="badge badge-red">${r.vmi_status} Deficit</span>`
+          : r.vmi_status === 0
+            ? `<span class="badge badge-amber">0 Zero</span>`
+            : `<span class="badge badge-green">+${r.vmi_status} Stock</span>`;
+      }
+      const catCls = r.category === 'Cap Consumption' ? 'badge-blue' : (r.category === 'GET' ? 'badge-amber' : 'badge-red');
+      const catLbl = r.category === 'Cap Consumption' ? 'Cap (FMC)' : (r.category === 'GET' ? 'GET' : 'Non-Cap');
       return `
         <tr>
-          <td><strong>${r.slab}</strong></td>
-          <td>${r.year}</td>
-          <td style="color:var(--text-secondary);">${r.hmr_interval}</td>
-          <td><strong>${r.material}</strong></td>
-          <td>${r.description}</td>
-          <td><span class="badge ${r.category === 'Cap Consumption' ? 'badge-blue' : 'badge-amber'}">${r.category === 'Cap Consumption' ? 'Cap' : 'Non-Cap'}</span></td>
+          <td><strong>${escHtml(r.mc)}</strong>${r.cust_no ? `<div style="font-size:10.5px; color:var(--text-muted);">${escHtml(r.cust_no)}</div>` : ''}</td>
+          <td style="font-size:11.5px; color:var(--text-secondary);">${escHtml(r.equipment)}<div style="font-size:10.5px; color:var(--text-muted);">${escHtml(r.model)}</div></td>
+          <td><strong>${escHtml(r.slab)}</strong></td>
+          <td>${escHtml(r.year)}</td>
+          <td style="color:var(--text-secondary);">${escHtml(r.hmr_interval)}</td>
+          <td><strong>${escHtml(r.material)}</strong></td>
+          <td>${escHtml(r.description)}</td>
+          <td><span class="badge ${catCls}">${catLbl}</span></td>
           <td class="num">${fmtNumber(r.qty)}</td>
           <td class="num"><strong>₹${fmtIndianExact(r.total_consumption)}</strong></td>
-          <td class="num">${r.availability}</td>
+          <td class="num">${r.availability !== null && r.availability !== undefined ? r.availability : '—'}</td>
           <td class="num">${vmiBadge}</td>
         </tr>
       `;
     }).join('');
   }
 
-  // Page 3: Slab 5 Fleet Comparison
+  // Page 3: Full 13-Unit Fleet Reconciliation Benchmark + Legacy Slab 5 Dumper Benchmark
   function renderSlab5FleetSection() {
-    const dumpers = ['N10706', 'N10710', 'N10711', 'N10712'];
-    const activeDumpers = state.slab5Dumper === 'ALL' ? dumpers : [state.slab5Dumper];
+    const titleEl = document.getElementById('fleetBenchmarkTitle');
+    const subEl = document.getElementById('fleetBenchmarkSub');
+    const kpiLblEl = document.getElementById('fleetKpiSlab5Label');
+    const ctx = document.getElementById('chartSlab5Fleet');
 
-    const summary = activeDumpers.map(mc => {
-      const fundRows = DATA.slab5AllDumper.filter(r => r.mc === mc);
-      const consRows = DATA.capConsumptionSlab5.filter(r => r.mc === mc);
-      const runHrs = fundRows.reduce((s, r) => s + (r.run_hrs || 0), 0);
-      const fund = fundRows.reduce((s, r) => s + (r.total_fund || 0), 0);
-      const spend = consRows.reduce((s, r) => s + (r.total_consumption || 0), 0);
-      return { mc, runHrs, fund, spend, variance: fund - spend, poCount: consRows.length };
+    if (state.fleetBenchMode === 'slab5') {
+      if (titleEl) titleEl.textContent = 'Page 3 — Slab 5 Multi-Dumper Fleet Benchmark (20,000–25,000 HMR)';
+      if (subEl) subEl.textContent = 'Allocated Slab 5 CAP Fund vs. Actual FMC Consumption across N10706, N10710, N10711, and N10712';
+      if (kpiLblEl) kpiLblEl.textContent = 'Slab 5 4-Dumper Net Variance';
+
+      const dumpers = ['N10706', 'N10710', 'N10711', 'N10712'];
+      const activeDumpers = state.slab5Dumper === 'ALL' ? dumpers : [state.slab5Dumper];
+
+      const summary = activeDumpers.map(mc => {
+        const fundRows = DATA.slab5AllDumper.filter(r => r.mc === mc);
+        const consRows = DATA.capConsumptionSlab5.filter(r => r.mc === mc);
+        const runHrs = fundRows.reduce((s, r) => s + (r.run_hrs || 0), 0);
+        const fund = fundRows.reduce((s, r) => s + (r.total_fund || 0), 0);
+        const spend = consRows.reduce((s, r) => s + (r.total_consumption || 0), 0);
+        return { mc, custNo: FLEET_MAP[mc]?.cust_no || '—', eq: 'DUMPER • HD785-7', runHrs, fund, spend, other: 0, variance: fund - spend };
+      });
+
+      const allVar = dumpers.reduce((acc, mc) => {
+        const f = DATA.slab5AllDumper.filter(r => r.mc === mc).reduce((s, r) => s + (r.total_fund || 0), 0);
+        const c = DATA.capConsumptionSlab5.filter(r => r.mc === mc).reduce((s, r) => s + (r.total_consumption || 0), 0);
+        return acc + (f - c);
+      }, 0);
+      document.getElementById('fleetKpiSlab5Var').textContent = fmtCurrency(allVar);
+      renderFleetBenchmarkVisuals(ctx, summary);
+      return;
+    }
+
+    // Default: All Fleet Units Reconciliation (strictly reflects active Equipment / M/C Sl. No. / Year / Slab filters!)
+    const yrNote = state.year === 'ALL' ? 'Oct 2015 – Oct 2026' : state.year;
+    const slNote = state.slab === 'ALL' ? 'All Slabs' : state.slab;
+    const scopeNote = state.mc !== 'ALL'
+      ? `${state.mc} (${FLEET_MAP[state.mc]?.cust_no || ''})`
+      : (state.slab5Dumper === 'ALL' ? 'All 13 Units' : state.slab5Dumper);
+    if (titleEl) titleEl.textContent = `KIM Fleet Reconciliation Benchmark — ${scopeNote} (${yrNote} • ${slNote})`;
+    if (subEl) subEl.textContent = 'Allocated CAP Fund vs. Actual FMC Cap Consumption, Non-Cap & GET Spend (click any row or bar to focus that unit)';
+    if (kpiLblEl) kpiLblEl.textContent = state.mc !== 'ALL'
+      ? `${state.mc} Net CAP Balance`
+      : (state.slab5Dumper === 'ALL' ? 'Full Fleet Net CAP Balance' : `${state.slab5Dumper} Net CAP Balance`);
+
+    const fleetList = (DATA.fleetMeta || []).filter(m => {
+      if (state.mc !== 'ALL' && m.mc !== state.mc) return false;
+      if (state.slab5Dumper !== 'ALL' && m.equipment !== state.slab5Dumper) return false;
+      return true;
     });
 
-    const allVar = dumpers.reduce((acc, mc) => {
-      const f = DATA.slab5AllDumper.filter(r => r.mc === mc).reduce((s, r) => s + (r.total_fund || 0), 0);
-      const c = DATA.capConsumptionSlab5.filter(r => r.mc === mc).reduce((s, r) => s + (r.total_consumption || 0), 0);
-      return acc + (f - c);
-    }, 0);
-    document.getElementById('fleetKpiSlab5Var').textContent = fmtCurrency(allVar);
+    const ywBase = DATA.yearwiseCapValue.filter(r =>
+      (state.year === 'ALL' || r.year === state.year) &&
+      (state.slab === 'ALL' || r.slab === state.slab)
+    );
+    const ccBase = DATA.capConsumption.filter(r =>
+      (state.year === 'ALL' || r.year === state.year) &&
+      (state.slab === 'ALL' || r.slab === state.slab)
+    );
 
-    const ctx = document.getElementById('chartSlab5Fleet');
+    const summary = fleetList.map(m => {
+      const fRows = ywBase.filter(r => r.mc === m.mc);
+      const cRows = ccBase.filter(r => r.mc === m.mc);
+      const runHrs = fRows.reduce((s, r) => s + (r.run_hrs || 0), 0);
+      const fund = fRows.reduce((s, r) => s + (r.cap_value || 0), 0);
+      const spend = cRows.filter(r => r.category === 'Cap Consumption').reduce((s, r) => s + (r.total_consumption || 0), 0);
+      const other = cRows.filter(r => r.category !== 'Cap Consumption').reduce((s, r) => s + (r.total_consumption || 0), 0);
+      return {
+        mc: m.mc,
+        custNo: m.cust_no || '—',
+        eq: `${m.equipment} • ${m.model}`,
+        runHrs,
+        fund,
+        spend,
+        other,
+        variance: fund - spend
+      };
+    });
+
+    const totalNet = summary.reduce((s, r) => s + r.variance, 0);
+    document.getElementById('fleetKpiSlab5Var').textContent = fmtCurrency(totalNet);
+    renderFleetBenchmarkVisuals(ctx, summary);
+  }
+
+  function renderFleetBenchmarkVisuals(ctx, summary) {
     if (ctx) {
       if (charts.slab5Fleet) charts.slab5Fleet.destroy();
+      const datasets = [
+        { label: 'CAP Fund (Budget)', data: summary.map(s => s.fund), backgroundColor: '#10b981', borderRadius: 5, barPercentage: 0.72 },
+        { label: 'FMC Spend (Cap)', data: summary.map(s => s.spend), backgroundColor: '#1d6ff2', borderRadius: 5, barPercentage: 0.72 }
+      ];
+      if (summary.some(s => s.other > 0)) {
+        datasets.push({ label: 'Non-Cap + GET', data: summary.map(s => s.other), backgroundColor: '#f59e0b', borderRadius: 5, barPercentage: 0.72 });
+      }
       charts.slab5Fleet = new Chart(ctx, {
         type: 'bar',
         data: {
-          labels: summary.map(s => `Dumper ${s.mc}`),
-          datasets: [
-            { label: 'Allocated Fund', data: summary.map(s => s.fund), backgroundColor: '#10b981', borderRadius: 6, barPercentage: 0.65 },
-            { label: 'Actual Spend', data: summary.map(s => s.spend), backgroundColor: '#1d6ff2', borderRadius: 6, barPercentage: 0.65 }
-          ]
+          labels: summary.map(s => s.mc),
+          datasets
         },
         options: {
           responsive: true,
           maintainAspectRatio: false,
+          onClick: (_, els) => {
+            if (els && els.length > 0) {
+              window.__focusFleetUnit(summary[els[0].index].mc);
+            }
+          },
           plugins: {
-            legend: { position: 'top', align: 'end', labels: { usePointStyle: true, boxWidth: 7, font: { size: 11.5 } } },
+            legend: { position: 'top', align: 'end', labels: { usePointStyle: true, boxWidth: 7, font: { size: 11 } } },
             tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${fmtCurrency(c.raw)} (₹${fmtIndianExact(c.raw)})` } }
           },
           scales: {
-            y: { border: { display: false }, ticks: { callback: (v) => fmtCurrency(v) }, grid: { color: gridColor() } },
-            x: { border: { display: false }, grid: { display: false } }
+            y: { border: { display: false }, ticks: { callback: (v) => fmtCurrency(v), font: { size: 10.5 } }, grid: { color: gridColor() } },
+            x: { border: { display: false }, grid: { display: false }, ticks: { font: { size: 10.5, weight: '600' } } }
           }
         }
       });
     }
 
-    let totHrs = 0, totFund = 0, totSpend = 0, totPo = 0;
+    let totHrs = 0, totFund = 0, totSpend = 0, totOther = 0;
     document.getElementById('tbodySlab5Summary').innerHTML = summary.map(s => {
-      totHrs += s.runHrs; totFund += s.fund; totSpend += s.spend; totPo += s.poCount;
+      totHrs += s.runHrs; totFund += s.fund; totSpend += s.spend; totOther += s.other;
       return `
-        <tr>
-          <td><strong>${s.mc}</strong></td>
+        <tr class="clickable" onclick="window.__focusFleetUnit('${s.mc}')">
+          <td><strong>${escHtml(s.mc)}</strong></td>
+          <td style="font-size:11.5px; color:var(--text-secondary);">${escHtml(s.custNo || '—')}</td>
+          <td style="font-size:11.5px; color:var(--text-secondary);">${escHtml(s.eq)}</td>
           <td class="num">${fmtNumber(s.runHrs)}</td>
           <td class="num">₹${fmtIndianExact(s.fund)}</td>
-          <td class="num">₹${fmtIndianExact(s.spend)}</td>
+          <td class="num"><strong>₹${fmtIndianExact(s.spend)}</strong></td>
+          <td class="num">₹${fmtIndianExact(s.other)}</td>
           <td class="num"><span class="badge ${s.variance >= 0 ? 'badge-green' : 'badge-red'}">${fmtCurrency(s.variance)}</span></td>
-          <td class="num">${s.poCount}</td>
         </tr>
       `;
     }).join('');
@@ -1367,22 +2270,88 @@
     const totVar = totFund - totSpend;
     document.getElementById('tfootSlab5Summary').innerHTML = `
       <tr>
-        <td>Fleet Total</td>
+        <td>Total</td>
+        <td>—</td>
+        <td>${summary.length} Unit(s)</td>
         <td class="num">${fmtNumber(totHrs)}</td>
         <td class="num">₹${fmtIndianExact(totFund)}</td>
         <td class="num">₹${fmtIndianExact(totSpend)}</td>
+        <td class="num">₹${fmtIndianExact(totOther)}</td>
         <td class="num"><span class="badge ${totVar >= 0 ? 'badge-green' : 'badge-red'}">${fmtCurrency(totVar)}</span></td>
-        <td class="num">${totPo}</td>
       </tr>
     `;
   }
 
+  window.__focusFleetUnit = function (mc) {
+    if (!FLEET_MAP[mc]) return;
+    state.equipment = FLEET_MAP[mc].equipment;
+    state.model = FLEET_MAP[mc].model;
+    const eqEl = document.getElementById('slicerEquipment');
+    if (eqEl) eqEl.value = state.equipment;
+    const modEl = document.getElementById('slicerModel');
+    if (modEl) modEl.value = state.model;
+    state.mc = mc;
+    populateMcSlicer();
+    populateDependentSlicers();
+    syncCrossTabEquipmentContext();
+    renderDashboard();
+  };
+
   // Way Forward Prediction Calculator
+  function syncForecastDefaultsForUnit(mc) {
+    const meta = FLEET_MAP[mc];
+    if (!meta) return;
+    const mcYw = DATA.yearwiseCapValue.filter(r => r.mc === mc);
+    const mcCc = DATA.capConsumption.filter(r => r.mc === mc && r.category === 'Cap Consumption');
+    const latest = mcYw[mcYw.length - 1];
+    const totFund = mcYw.reduce((s, r) => s + (r.cap_value || 0), 0);
+    const totCap = mcCc.reduce((s, r) => s + (r.total_consumption || 0), 0);
+    const burn = totFund > 0 ? ((totCap / totFund) * 100) : 100;
+
+    // Dynamically build HMR Slab Rate Presets for this unit's actual model & slabs
+    const presetEl = document.getElementById('predSlabPreset');
+    if (presetEl) {
+      const modelRows = DATA.yearwiseCapValue.filter(r => r.model === meta.model);
+      const bySlab = new Map();
+      modelRows.forEach(r => {
+        if (!r.slab) return;
+        // Keep latest rate & parity observed in each slab for this model
+        bySlab.set(r.slab, {
+          slab: r.slab,
+          hmr: r.hmr_interval,
+          rate: r.cost_hr_num || 0,
+          parity: Number(r.parity || 2.09).toFixed(2),
+          step: meta.slab_step
+        });
+      });
+      const presets = [...bySlab.values()].sort((a, b) => slabSortKey(a.slab) - slabSortKey(b.slab));
+      if (presets.length) {
+        const latestSlabKey = latest ? latest.slab : presets[presets.length - 1].slab;
+        presetEl.innerHTML = presets.map(p => {
+          const val = `${p.rate}|${p.parity}|${p.step}`;
+          const sel = p.slab === latestSlabKey ? ' selected' : '';
+          return `<option value="${val}"${sel}>${meta.model} ${p.slab} (${p.hmr} HMR) • ₹${fmtNumber(p.rate)}/Hr</option>`;
+        }).join('');
+      }
+    }
+
+    const runEl = document.getElementById('predRunHrs');
+    const costEl = document.getElementById('predCostHr');
+    const parEl = document.getElementById('predParity');
+    const burnEl = document.getElementById('predBurnRatio');
+
+    if (runEl) runEl.value = meta.slab_step;
+    if (costEl && latest) costEl.value = latest.cost_hr_num || 1329;
+    if (parEl && latest) parEl.value = Number(latest.parity || 2.09).toFixed(2);
+    if (burnEl) burnEl.value = burn.toFixed(2);
+  }
+
   function runPredictionCalculator() {
+    const selectedMc = document.getElementById('predDumper')?.value || 'N10706';
     const runHrs = parseFloat(document.getElementById('predRunHrs')?.value) || 5000;
-    const costHr = parseFloat(document.getElementById('predCostHr')?.value) || 1329;
-    const parity = parseFloat(document.getElementById('predParity')?.value) || 2.02;
-    const burnRatio = parseFloat(document.getElementById('predBurnRatio')?.value) || 124.06;
+    const costHr = parseFloat(document.getElementById('predCostHr')?.value) || 2251;
+    const parity = parseFloat(document.getElementById('predParity')?.value) || 2.09;
+    const burnRatio = parseFloat(document.getElementById('predBurnRatio')?.value) || 100;
 
     const projCapVal = runHrs * costHr * parity;
     const projCons = projCapVal * (burnRatio / 100);
@@ -1392,7 +2361,7 @@
     document.getElementById('predOutCapFormula').textContent = `${fmtNumber(runHrs)} Hrs × ₹${fmtNumber(costHr)} × ${parity.toFixed(2)}`;
 
     document.getElementById('predOutCons').textContent = fmtCurrency(projCons);
-    document.getElementById('predOutConsFormula').textContent = `At ${burnRatio.toFixed(2)}% Burn Ratio`;
+    document.getElementById('predOutConsFormula').textContent = `At ${burnRatio.toFixed(2)}% Burn Ratio (${selectedMc})`;
 
     const varEl = document.getElementById('predOutVariance');
     varEl.textContent = fmtCurrency(projVar);
@@ -1400,35 +2369,64 @@
     document.getElementById('predOutRec').textContent = projVar >= 0 ? 'Projected Budget Surplus' : 'Recommended Contingency Buffer';
 
     const byMat = {};
-    DATA.capConsumption.forEach(r => {
+    const unitRows = DATA.capConsumption.filter(r => r.mc === selectedMc && r.category === 'Cap Consumption');
+    const sourceRows = unitRows.length ? unitRows : DATA.capConsumption;
+
+    sourceRows.forEach(r => {
       if (!byMat[r.material]) {
         byMat[r.material] = { material: r.material, description: r.description, slab: r.slab, spend: 0, vmi: r.vmi_status };
       }
       byMat[r.material].spend += r.total_consumption;
-      byMat[r.material].vmi = Math.min(byMat[r.material].vmi, r.vmi_status);
+      if (r.vmi_status !== null && r.vmi_status !== undefined) {
+        byMat[r.material].vmi = byMat[r.material].vmi === null ? r.vmi_status : Math.min(byMat[r.material].vmi, r.vmi_status);
+      }
     });
 
-    const topSpares = Object.values(byMat).sort((a, b) => b.spend - a.spend).slice(0, 8);
-    document.getElementById('tbodyPredRecommendations').innerHTML = topSpares.map(s => `
-      <tr>
-        <td><strong>${s.material}</strong></td>
-        <td>${s.description}</td>
-        <td><span class="badge badge-blue">${s.slab}</span></td>
-        <td class="num"><strong>₹${fmtIndianExact(s.spend)}</strong></td>
-        <td class="num"><span class="badge ${s.vmi < 0 ? 'badge-red' : 'badge-green'}">${s.vmi}</span></td>
-        <td><span class="badge ${s.vmi < 0 ? 'badge-red' : 'badge-amber'}">${s.vmi < 0 ? 'Reorder Now' : 'Pre-Book'}</span></td>
-      </tr>
-    `).join('');
+    const topSpares = Object.values(byMat).sort((a, b) => b.spend - a.spend).slice(0, 10);
+    document.getElementById('tbodyPredRecommendations').innerHTML = topSpares.map(s => {
+      const hasVmi = s.vmi !== null && s.vmi !== undefined;
+      const vmiCell = hasVmi
+        ? `<span class="badge ${s.vmi < 0 ? 'badge-red' : 'badge-green'}">${s.vmi}</span>`
+        : `<span class="badge" style="background:var(--bg-subtle); color:var(--text-muted);">N/A</span>`;
+      const actionCell = hasVmi && s.vmi < 0
+        ? `<span class="badge badge-red">Reorder Now</span>`
+        : `<span class="badge badge-amber">Pre-Book</span>`;
+      return `
+        <tr>
+          <td><strong>${escHtml(s.material)}</strong></td>
+          <td>${escHtml(s.description)}</td>
+          <td><span class="badge badge-blue">${escHtml(s.slab)}</span></td>
+          <td class="num"><strong>₹${fmtIndianExact(s.spend)}</strong></td>
+          <td class="num">${vmiCell}</td>
+          <td>${actionCell}</td>
+        </tr>
+      `;
+    }).join('');
   }
 
   // ==================== EVENT BINDINGS ====================
   function bindEvents() {
-    // Workspace Navigation Tabs
     document.querySelectorAll('#workspaceNav .tab-btn').forEach(btn => {
       btn.addEventListener('click', () => switchView(btn.getAttribute('data-view')));
     });
 
-    // Org Filters Collapsible Drawer
+    // Left Filter Sidebar Collapse / Expand Toggle
+    const appLayout = document.getElementById('appLayout');
+    const sidebarToggleBtn = document.getElementById('btnToggleSidebar');
+    if (sidebarToggleBtn && appLayout) {
+      sidebarToggleBtn.classList.add('active');
+      sidebarToggleBtn.addEventListener('click', () => {
+        state.sidebarCollapsed = !state.sidebarCollapsed;
+        appLayout.classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
+        sidebarToggleBtn.classList.toggle('active', !state.sidebarCollapsed);
+        requestAnimationFrame(() => {
+          Object.values(charts).forEach(ch => {
+            if (ch && typeof ch.resize === 'function') ch.resize();
+          });
+        });
+      });
+    }
+
     const orgDrawer = document.getElementById('orgFiltersDrawer');
     const orgToggleBtn = document.getElementById('btnToggleOrgFilters');
     orgToggleBtn.addEventListener('click', () => {
@@ -1436,14 +2434,12 @@
       orgToggleBtn.classList.toggle('active', isOpen);
     });
 
-    // Currency Toggle
     document.getElementById('btnCurrencyFormat').addEventListener('click', () => {
       state.currencyMode = state.currencyMode === 'M' ? 'INR' : 'M';
       document.getElementById('currencyFormatLabel').textContent = state.currencyMode === 'M' ? 'Millions (M)' : '₹ Cr / Lakhs';
       renderDashboard();
     });
 
-    // Dark Mode Toggle
     document.getElementById('btnThemeToggle').addEventListener('click', () => {
       state.darkMode = !state.darkMode;
       document.body.classList.toggle('dark-mode', state.darkMode);
@@ -1451,24 +2447,80 @@
       renderDashboard();
     });
 
-    // Global Search
     document.getElementById('globalSearchInput').addEventListener('input', (e) => {
       state.searchQuery = e.target.value;
+      state.vmiPage = 1;
       renderDashboard();
     });
 
-    // Slicers
+    // Equipment slicer cascades bidirectionally into Model, M/C Sl. No., Year, Slab, Fleet Benchmark & CAP Forecast
+    document.getElementById('slicerEquipment')?.addEventListener('change', (e) => {
+      window.__selectEquipmentType(e.target.value);
+    });
+
+    // Model slicer cascades bidirectionally into Equipment Type, M/C Sl. No., Year, Slab & all tabs
+    document.getElementById('slicerModel')?.addEventListener('change', (e) => {
+      const mod = e.target.value;
+      state.model = mod;
+      if (mod === 'ALL') {
+        state.equipment = 'ALL';
+      } else {
+        const match = (DATA.fleetMeta || []).find(m => m.model === mod);
+        state.equipment = match ? match.equipment : 'ALL';
+      }
+      const eqEl = document.getElementById('slicerEquipment');
+      if (eqEl) eqEl.value = state.equipment;
+      state.mc = 'ALL';
+      state.selectedSlabForUmc = 'ALL';
+      state.vmiPage = 1;
+      populateMcSlicer();
+      populateDependentSlicers();
+      syncCrossTabEquipmentContext();
+      renderDashboard();
+    });
+
+    // M/C Sl. No. / Machine No. slicer cascades bidirectionally into Equipment Type, Model, Year, Slab & all tabs
+    document.getElementById('slicerMC')?.addEventListener('change', (e) => {
+      const val = e.target.value;
+      if (val === 'ALL_FLEET') {
+        state.equipment = 'ALL';
+        state.model = 'ALL';
+        state.mc = 'ALL';
+        const eqEl = document.getElementById('slicerEquipment');
+        if (eqEl) eqEl.value = 'ALL';
+        const modEl = document.getElementById('slicerModel');
+        if (modEl) modEl.value = 'ALL';
+        populateMcSlicer();
+      } else if (val !== 'ALL' && FLEET_MAP[val]) {
+        state.mc = val;
+        state.equipment = FLEET_MAP[val].equipment;
+        state.model = FLEET_MAP[val].model;
+        const eqEl = document.getElementById('slicerEquipment');
+        if (eqEl) eqEl.value = state.equipment;
+        const modEl = document.getElementById('slicerModel');
+        if (modEl) modEl.value = state.model;
+        populateMcSlicer();
+      } else {
+        state.mc = 'ALL';
+      }
+      state.selectedSlabForUmc = 'ALL';
+      state.vmiPage = 1;
+      populateDependentSlicers();
+      syncCrossTabEquipmentContext();
+      renderDashboard();
+    });
+
     const bindSlicer = (id, key) => {
       document.getElementById(id)?.addEventListener('change', (e) => {
         state[key] = e.target.value;
+        state.selectedSlabForUmc = 'ALL';
+        state.vmiPage = 1;
         renderDashboard();
       });
     };
     bindSlicer('slicerDivision', 'division');
     bindSlicer('slicerDepartment', 'department');
     bindSlicer('slicerSection', 'section');
-    bindSlicer('slicerEquipment', 'equipment');
-    bindSlicer('slicerMC', 'mc');
     bindSlicer('slicerYear', 'year');
     bindSlicer('slicerSlab', 'slab');
     bindSlicer('slicerCategory', 'category');
@@ -1477,13 +2529,15 @@
     document.getElementById('btnResetFilters').addEventListener('click', () => {
       Object.assign(state, {
         division: 'ALL', department: 'ALL', section: 'ALL', equipment: 'ALL',
-        mc: 'N10706', year: 'ALL', slab: 'ALL', category: 'ALL',
-        selectedSlabForUmc: 'ALL', searchQuery: ''
+        model: 'ALL', mc: 'ALL', year: 'ALL', slab: 'ALL', category: 'ALL',
+        selectedSlabForUmc: 'ALL', searchQuery: '', vmiPage: 1
       });
       document.getElementById('globalSearchInput').value = '';
-      ['slicerDivision', 'slicerDepartment', 'slicerSection', 'slicerEquipment', 'slicerYear', 'slicerSlab', 'slicerCategory']
+      ['slicerDivision', 'slicerDepartment', 'slicerSection', 'slicerEquipment', 'slicerModel', 'slicerYear', 'slicerSlab', 'slicerCategory']
         .forEach(id => { const el = document.getElementById(id); if (el) el.value = 'ALL'; });
-      document.getElementById('slicerMC').value = 'N10706';
+      populateMcSlicer();
+      populateDependentSlicers();
+      syncCrossTabEquipmentContext();
       renderDashboard();
     });
 
@@ -1502,17 +2556,38 @@
 
     bindSegmented('trendModePills', 'data-mode', (val) => {
       state.trendMode = val;
-      renderReconciliationSpline(getFilteredData().yw, getFilteredData().cc);
+      const d = getFilteredData();
+      renderReconciliationSpline(d.yw, d.cc);
     });
 
     bindSegmented('slabCompModePills', 'data-compmode', (val) => {
       state.slabCompMode = val;
-      renderSlabCapComparison(getFilteredData().yw, getFilteredData().cc);
+      const d = getFilteredData();
+      renderSlabCapComparison(d.yw, d.cc);
+    });
+
+    bindSegmented('unitCompMetricPills', 'data-umetric', (val) => {
+      state.unitCompMetric = val;
+      const d = getFilteredData();
+      renderUnitComparisonAndSlabTrends(d.yw, d.cc);
+    });
+
+    bindSegmented('unitSlabTrendPills', 'data-utrend', (val) => {
+      state.unitSlabTrendMetric = val;
+      const d = getFilteredData();
+      renderUnitComparisonAndSlabTrends(d.yw, d.cc);
+    });
+
+    bindSegmented('unitMatrixModePills', 'data-umode', (val) => {
+      state.unitMatrixMode = val;
+      const d = getFilteredData();
+      renderUnitComparisonAndSlabTrends(d.yw, d.cc);
     });
 
     bindSegmented('slabChartPills', 'data-type', (val) => {
       state.slabChartType = val;
-      renderSlabColumns(getFilteredData().yw, getFilteredData().cc);
+      const d = getFilteredData();
+      renderSlabColumns(d.yw, d.cc);
     });
 
     bindSegmented('areaChartPills', 'data-metric', (val) => {
@@ -1522,7 +2597,8 @@
 
     bindSegmented('yearTableModePills', 'data-view', (val) => {
       state.yearTableMode = val;
-      renderYearwiseTable(getFilteredData().yw, getFilteredData().cc);
+      const d = getFilteredData();
+      renderYearwiseTable(d.yw, d.cc);
     });
 
     bindSegmented('slabSubVizPills', 'data-subviz', (val) => {
@@ -1539,7 +2615,8 @@
       state.tree2Mode = val;
       state.tree2SelectedL1 = null;
       state.tree2SelectedL2 = null;
-      renderSidebarAndDecompTrees(getFilteredData().yw, getFilteredData().cc);
+      const d = getFilteredData();
+      renderSidebarAndDecompTrees(d.yw, d.cc);
     });
 
     bindSegmented('fleetSubTabPills', 'data-sub', (val) => {
@@ -1551,6 +2628,12 @@
       }
     });
 
+    bindSegmented('fleetBenchModePills', 'data-bench', (val) => {
+      state.fleetBenchMode = val;
+      populateFleetBenchmarkFilter();
+      renderSlab5FleetSection();
+    });
+
     bindSegmented('vmiStatusPills', 'data-vmi', (val) => {
       state.vmiStatusFilter = val;
       state.vmiPage = 1;
@@ -1559,7 +2642,8 @@
 
     document.getElementById('decompSearchInput').addEventListener('input', (e) => {
       state.decompSearch = e.target.value;
-      renderSidebarAndDecompTrees(getFilteredData().yw, getFilteredData().cc);
+      const d = getFilteredData();
+      renderSidebarAndDecompTrees(d.yw, d.cc);
     });
 
     document.getElementById('vmiTableSearch').addEventListener('input', (e) => {
@@ -1578,53 +2662,110 @@
 
     document.getElementById('slab5DumperFilter').addEventListener('change', (e) => {
       state.slab5Dumper = e.target.value;
-      renderSlab5FleetSection();
+      if (state.fleetBenchMode === 'all_fleet') {
+        window.__selectEquipmentType(e.target.value);
+      } else {
+        renderSlab5FleetSection();
+      }
     });
 
     // Forecast Calculator
-    document.getElementById('predSlabPreset').addEventListener('change', (e) => {
-      const [rate, par] = e.target.value.split('|');
-      document.getElementById('predCostHr').value = rate;
-      document.getElementById('predParity').value = par;
+    document.getElementById('predDumper')?.addEventListener('change', (e) => {
+      syncForecastDefaultsForUnit(e.target.value);
       runPredictionCalculator();
     });
-    ['predRunHrs', 'predCostHr', 'predParity', 'predBurnRatio', 'predDumper'].forEach(id => {
+
+    document.getElementById('predSlabPreset').addEventListener('change', (e) => {
+      const parts = e.target.value.split('|');
+      document.getElementById('predCostHr').value = parts[0];
+      document.getElementById('predParity').value = parts[1];
+      if (parts[2]) document.getElementById('predRunHrs').value = parts[2];
+      runPredictionCalculator();
+    });
+
+    ['predRunHrs', 'predCostHr', 'predParity', 'predBurnRatio'].forEach(id => {
       document.getElementById(id)?.addEventListener('input', runPredictionCalculator);
     });
     document.getElementById('btnRunPrediction').addEventListener('click', runPredictionCalculator);
     document.getElementById('btnResetForecast').addEventListener('click', () => {
-      document.getElementById('predSlabPreset').value = '1329|2.02';
-      document.getElementById('predRunHrs').value = '5000';
-      document.getElementById('predCostHr').value = '1329';
-      document.getElementById('predParity').value = '2.02';
-      document.getElementById('predBurnRatio').value = '124.06';
+      const predEl = document.getElementById('predDumper');
+      if (predEl) syncForecastDefaultsForUnit(predEl.value);
       runPredictionCalculator();
     });
 
     // Export CSV
     document.getElementById('btnExportCsv').addEventListener('click', () => {
       const { cc } = getFilteredData();
-      const headers = ['SLAB', 'YEAR', 'HMR Interval', 'Material', 'Product Description', 'Category', 'QTY', 'Total Consumption', 'Availability', 'VMI Stock Status'];
+      const headers = ['M/C SLNO', 'Equipment', 'Model', 'SLAB', 'YEAR', 'HMR Interval', 'Invoice Date', 'Material', 'Product Description', 'Category', 'QTY', 'Total Consumption', 'Availability', 'VMI Stock Status'];
       const csvRows = [
         headers.join(','),
         ...cc.map(r => [
-          `"${r.slab}"`, `"${r.year}"`, `"${r.hmr_interval}"`, `"${r.material}"`,
-          `"${(r.description || '').replace(/"/g, '""')}"`, `"${r.category}"`,
-          r.qty, r.total_consumption, r.availability, r.vmi_status
+          `"${r.mc}"`, `"${r.equipment}"`, `"${r.model}"`, `"${r.slab}"`, `"${r.year}"`, `"${r.hmr_interval}"`,
+          `"${r.inv_date || ''}"`, `"${r.material}"`, `"${(r.description || '').replace(/"/g, '""')}"`, `"${r.category}"`,
+          r.qty, r.total_consumption, r.availability ?? '', r.vmi_status ?? ''
         ].join(','))
       ];
       const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `TataSteel_KIM_Reconciliation_${state.mc}_${state.slab}.csv`;
+      a.download = `TataSteel_KIM_Reconciliation_${state.equipment}_${state.mc}_${state.slab}.csv`;
       a.click();
     });
+  }
+
+  // Public bridge for KIM AI Copilot (read live state & apply filters/views)
+  window.__KIM_DASHBOARD_API = {
+    getState: () => ({
+      equipment: state.equipment,
+      model: state.model,
+      mc: state.mc,
+      year: state.year,
+      slab: state.slab,
+      category: state.category,
+      currencyMode: state.currencyMode,
+      darkMode: state.darkMode,
+      activeView: state.activeView
+    }),
+    switchView: (viewId) => switchView(viewId),
+    applyFilter: (payload = {}) => {
+      if (payload.mc && FLEET_MAP[payload.mc]) {
+        window.__focusFleetUnit(payload.mc);
+      } else if (payload.equipment) {
+        window.__selectEquipmentType(payload.equipment);
+      }
+      if (payload.year) {
+        state.year = payload.year;
+        const yrEl = document.getElementById('slicerYear');
+        if (yrEl) yrEl.value = payload.year;
+        renderDashboard();
+      }
+      if (payload.slab) {
+        state.slab = payload.slab;
+        const slEl = document.getElementById('slicerSlab');
+        if (slEl) slEl.value = payload.slab;
+        renderDashboard();
+      }
+      if (payload.category) {
+        state.category = payload.category;
+        const cEl = document.getElementById('slicerCategory');
+        if (cEl) cEl.value = payload.category;
+        renderDashboard();
+      }
+      if (payload.view) switchView(payload.view);
+    }
+  };
+
+  function syncHeaderHeightVar() {
+    const hdr = document.querySelector('.app-header');
+    if (hdr) document.documentElement.style.setProperty('--header-h', `${hdr.offsetHeight}px`);
   }
 
   window.addEventListener('DOMContentLoaded', () => {
     initSlicers();
     bindEvents();
     renderDashboard();
+    syncHeaderHeightVar();
+    window.addEventListener('resize', syncHeaderHeightVar);
   });
 })();

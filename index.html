@@ -9,7 +9,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=8.0" />
+  <link rel="stylesheet" href="chatbot.css?v=8.0" />
 </head>
 <body>
 
@@ -25,7 +26,7 @@
       </div>
 
       <div class="topbar-search">
-        <input type="text" id="globalSearchInput" placeholder="Search Material, UMC No, Description, Slab..." />
+        <input type="text" id="globalSearchInput" placeholder="Search Equipment, Model, M/C Sl. No., Machine No., UMC..." />
         <i class="fa-solid fa-magnifying-glass"></i>
       </div>
 
@@ -63,7 +64,7 @@
           <i class="fa-solid fa-diagram-project"></i> Decomposition Trees
         </button>
         <button class="tab-btn" data-view="fleet">
-          <i class="fa-solid fa-boxes-stacked"></i> VMI &amp; Slab 5 Fleet
+          <i class="fa-solid fa-boxes-stacked"></i> Fleet &amp; VMI Ledger
         </button>
         <button class="tab-btn" data-view="forecast">
           <i class="fa-solid fa-wand-magic-sparkles"></i> CAP Forecast
@@ -76,60 +77,81 @@
       <div class="subnav-right">
         <div class="live-status-chip">
           <span class="status-dot"></span>
-          <span id="activeFilterSummary">N10706 (HD785-7) • All Years</span>
+          <span id="activeFilterSummary">All KIM Fleet (13 Units) • All Years</span>
         </div>
       </div>
     </nav>
+
+    <!-- Sticky Top Equipment Quick-Filter Bar (All Fleet + 6 Equipment Types) -->
+    <div class="top-equip-bar" aria-label="Equipment Type Quick Switcher">
+      <div class="top-equip-left">
+        <button class="sidebar-toggle-btn" id="btnToggleSidebar" type="button" title="Toggle Filter Sidebar">
+          <i class="fa-solid fa-sliders"></i>
+          <span>Filters</span>
+        </button>
+        <div class="equip-quick-pills" id="equipQuickPills"></div>
+      </div>
+    </div>
   </header>
 
-  <!-- ==================== MAIN WORKSPACE ==================== -->
-  <main class="workspace">
+  <!-- ==================== APP SHELL: LEFT FILTER SIDEBAR + MAIN WORKSPACE ==================== -->
+  <div class="app-layout" id="appLayout">
 
-    <!-- ==================== CLEAN UNIFIED FILTER BAR ==================== -->
-    <section class="filter-shell" aria-label="Global Slicers">
-      <div class="filter-primary-row">
-        <div class="filter-inputs-group">
-          <div class="filter-field">
-            <label for="slicerMC">Fleet Unit (M/C Sl. No.)</label>
-            <select id="slicerMC">
-              <option value="N10706">N10706 — HD785-7 (Primary)</option>
-              <option value="ALL_DUMPERS">All 4 Dumpers (N10706–N10712)</option>
-              <option value="N10710">N10710 — HD785-7</option>
-              <option value="N10711">N10711 — HD785-7</option>
-              <option value="N10712">N10712 — HD785-7</option>
-            </select>
-          </div>
-          <div class="filter-field">
-            <label for="slicerYear">Operating Year</label>
-            <select id="slicerYear">
-              <option value="ALL">All Years (YEAR 1–10)</option>
-            </select>
-          </div>
-          <div class="filter-field">
-            <label for="slicerSlab">HMR Slab</label>
-            <select id="slicerSlab">
-              <option value="ALL">All Slabs (SLAB 1–7)</option>
-            </select>
-          </div>
-          <div class="filter-field">
-            <label for="slicerCategory">Spend Category</label>
-            <select id="slicerCategory">
-              <option value="ALL">All (Cap + Non-Cap)</option>
-              <option value="Cap Consumption">Cap Consumption Only</option>
-              <option value="NON-Cap Consumption">NON-Cap (Accidental/Impr.)</option>
-            </select>
-          </div>
+    <!-- Left Sticky Collapsible Filter Sidebar -->
+    <aside class="filter-sidebar" id="filterSidebar" aria-label="Global Slicers">
+      <div class="sidebar-header">
+        <div class="sidebar-title">
+          <i class="fa-solid fa-filter"></i> Dashboard Filters
         </div>
+        <button class="btn btn-soft btn-sm" id="btnResetFilters" type="button" title="Reset all slicers to full KIM Fleet overview">
+          <i class="fa-solid fa-rotate-left"></i> Reset
+        </button>
+      </div>
 
-        <div class="filter-actions-group">
-          <button class="btn btn-secondary" id="btnToggleOrgFilters" type="button">
-            <i class="fa-solid fa-sliders"></i> Org Filters
-          </button>
-          <button class="btn btn-soft" id="btnResetFilters" type="button" title="Reset all slicers to default N10706 view">
-            <i class="fa-solid fa-rotate-left"></i> Reset
-          </button>
+      <div class="equip-identity-meta" id="activeEquipmentStrip"></div>
+
+      <div class="sidebar-filters-stack">
+        <div class="filter-field">
+          <label for="slicerEquipment">Equipment Type</label>
+          <select id="slicerEquipment">
+            <option value="ALL">All Equipments (6 Types)</option>
+          </select>
+        </div>
+        <div class="filter-field">
+          <label for="slicerMC">M/C Sl. No. / Machine No.</label>
+          <select id="slicerMC">
+            <option value="ALL">All KIM Fleet (13 Units)</option>
+          </select>
+        </div>
+        <div class="filter-field">
+          <label for="slicerYear">Operating Year</label>
+          <select id="slicerYear">
+            <option value="ALL">All Years (YEAR 1–12)</option>
+          </select>
+        </div>
+        <div class="filter-field">
+          <label for="slicerSlab">HMR Slab</label>
+          <select id="slicerSlab">
+            <option value="ALL">All Slabs (SLAB 1–9)</option>
+          </select>
+        </div>
+        <div class="filter-field">
+          <label for="slicerCategory">Spend Category</label>
+          <select id="slicerCategory">
+            <option value="ALL">All (Cap + Non-Cap + GET)</option>
+            <option value="Cap Consumption">Cap Consumption (FMC)</option>
+            <option value="NON-Cap Consumption">NON-Cap (NON-FMC)</option>
+            <option value="GET">GET (Ground Engaging Tools)</option>
+          </select>
         </div>
       </div>
+
+      <div class="sidebar-divider"></div>
+
+      <button class="btn btn-secondary sidebar-org-btn" id="btnToggleOrgFilters" type="button">
+        <span><i class="fa-solid fa-sitemap"></i> Org Filters</span>
+        <i class="fa-solid fa-chevron-down org-chevron"></i>
+      </button>
 
       <!-- Collapsible Organizational Hierarchy Filters -->
       <div class="filter-secondary-row" id="orgFiltersDrawer">
@@ -152,13 +174,16 @@
           </select>
         </div>
         <div class="filter-field">
-          <label for="slicerEquipment">Equipment Type</label>
-          <select id="slicerEquipment">
-            <option value="ALL">All Equipments</option>
+          <label for="slicerModel">Equipment Model</label>
+          <select id="slicerModel">
+            <option value="ALL">All Models (6)</option>
           </select>
         </div>
       </div>
-    </section>
+    </aside>
+
+    <!-- ==================== MAIN WORKSPACE ==================== -->
+    <main class="workspace">
 
     <!-- ========================================================================
          VIEW 1: EXECUTIVE OVERVIEW (POWER BI SECTION 1 — CLEAN BSINX LAYOUT)
@@ -238,7 +263,7 @@
         <div class="kpi-card">
           <div class="kpi-body">
             <div class="kpi-num" id="kpiTotalConsumption">₹79.78M</div>
-            <div class="kpi-name">Total Spend (Cap + Non-Cap)</div>
+            <div class="kpi-name">Total Spend (Cap + Non-Cap + GET)</div>
             <div class="kpi-meta-pill pill-coral" id="kpiNonCapSub">Non-Cap: ₹10.10M (12.66%)</div>
           </div>
           <div class="kpi-circle circle-coral"><i class="fa-solid fa-cart-shopping"></i></div>
@@ -261,7 +286,7 @@
           <div class="card-head">
             <div>
               <div class="card-title">Spend by Category</div>
-              <div class="card-subtitle">Cap vs. Non-Cap (Accidental &amp; Impr.)</div>
+              <div class="card-subtitle">FMC Cap vs. Non-Cap vs. GET</div>
             </div>
           </div>
           <div class="donut-stage">
@@ -331,7 +356,7 @@
         <div class="card-head">
           <div>
             <div class="card-title">Slab-wise CAP Value vs. CAP Consumption — Bar Comparison &amp; Trend</div>
-            <div class="card-subtitle">Side-by-side comparison of SMR Slab CAP Value (Allocated Budget) vs. Actual CAP Consumption with trend overlay (SLAB 1 – SLAB 7)</div>
+            <div class="card-subtitle" id="slabCompSubtitle">Side-by-side comparison of contractual SMR Slab CAP Value (Allocated Budget) vs. Actual FMC CAP Consumption with trend overlay</div>
           </div>
           <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
             <span class="badge badge-blue" id="slabCompHighlight">Peak Overrun: SLAB 4</span>
@@ -346,6 +371,75 @@
           <canvas id="chartSlabCapComparison"></canvas>
         </div>
       </div>
+
+      <!-- Row 4: M/C Serial Number Comparison & Slab Trends (Multi-Unit Equipment Analytics) -->
+      <section class="unit-compare-section" id="unitComparisonSection">
+        <div class="section-divider">
+          <span class="section-divider-label" id="unitCompareEyebrow">M/C Serial Number Comparison &amp; Slab Trends</span>
+          <span class="section-divider-line"></span>
+        </div>
+
+        <div class="grid-2">
+          <!-- Left: M/C Serial Number Bar Comparison -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title" id="unitCompareBarTitle">M/C Serial Number Comparison</div>
+                <div class="card-subtitle" id="unitCompareBarSub">Compare CAP Value, FMC Consumption, Non-Cap &amp; GET across serial numbers</div>
+              </div>
+              <div class="segmented" id="unitCompMetricPills">
+                <button class="seg-btn active" data-umetric="cap_vs_fmc">CAP vs FMC</button>
+                <button class="seg-btn" data-umetric="variance">Net Balance</button>
+                <button class="seg-btn" data-umetric="run_hrs">Run Hrs</button>
+              </div>
+            </div>
+            <div class="chart-box-tall">
+              <canvas id="chartUnitComparison"></canvas>
+            </div>
+          </div>
+
+          <!-- Right: Multi-Unit Slab Trend Comparison -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title" id="unitSlabTrendTitle">Slab-wise Trends Across M/C Serial Numbers</div>
+                <div class="card-subtitle" id="unitSlabTrendSub">Track slab-to-slab progression across individual machines side by side</div>
+              </div>
+              <div class="segmented" id="unitSlabTrendPills">
+                <button class="seg-btn active" data-utrend="fmc">FMC Spend</button>
+                <button class="seg-btn" data-utrend="cap_value">CAP Value</button>
+                <button class="seg-btn" data-utrend="variance">Variance</button>
+                <button class="seg-btn" data-utrend="total_spend">Total Spend</button>
+              </div>
+            </div>
+            <div class="chart-box-tall">
+              <canvas id="chartUnitSlabTrends"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom: Serial Number Summary / Slab-by-Slab Comparison Matrix -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title" id="unitMatrixTitle">M/C Serial Number Performance &amp; Slab Consumption Matrix</div>
+              <div class="card-subtitle" id="unitMatrixSub">Click any serial number row to isolate that unit across the entire dashboard</div>
+            </div>
+            <div class="segmented" id="unitMatrixModePills">
+              <button class="seg-btn active" data-umode="summary">Unit Summary</button>
+              <button class="seg-btn" data-umode="slab_fmc">Slab FMC Matrix</button>
+              <button class="seg-btn" data-umode="slab_cap">Slab CAP Fund Matrix</button>
+            </div>
+          </div>
+          <div class="table-box" style="max-height:360px; overflow:auto;">
+            <table class="clean-table">
+              <thead id="theadUnitCompareMatrix"></thead>
+              <tbody id="tbodyUnitCompareMatrix"></tbody>
+              <tfoot id="tfootUnitCompareMatrix"></tfoot>
+            </table>
+          </div>
+        </div>
+      </section>
     </div>
 
     <!-- ========================================================================
@@ -391,7 +485,7 @@
           <div class="card-head">
             <div>
               <div class="card-title">Monthly Fleet SMR &amp; CAP Value Curve</div>
-              <div class="card-subtitle">110 monthly operating logs across equipment lifecycle</div>
+              <div class="card-subtitle" id="smrAreaSubtitle">Monthly operating logs aggregated across selected KIM fleet units (Oct 2015 – Oct 2026)</div>
             </div>
             <div class="segmented" id="areaChartPills">
               <button class="seg-btn active" data-metric="cap_value">CAP Value</button>
@@ -462,9 +556,10 @@
                 <tr>
                   <th>Slab</th>
                   <th>HMR Interval</th>
+                  <th class="num">CAP Value (₹)</th>
                   <th class="num">Cap Spend (₹)</th>
                   <th class="num">Non-Cap (₹)</th>
-                  <th class="num">Share</th>
+                  <th class="num">GET (₹)</th>
                   <th class="num">POs</th>
                   <th>Inspect</th>
                 </tr>
@@ -554,8 +649,8 @@
 
           <div>
             <div style="font-size:15px; font-weight:700;">KIM Equipment Maintenance</div>
-            <div style="font-size:12px; opacity:0.82; margin-top:2px;">
-              <i class="fa-solid fa-location-dot"></i> HD785-7 Fleet Reconciliation
+            <div style="font-size:12px; opacity:0.82; margin-top:2px;" id="sidebarFleetScopeLabel">
+              <i class="fa-solid fa-location-dot"></i> All KIM Fleet Reconciliation
             </div>
           </div>
 
@@ -630,13 +725,13 @@
       <div class="section-heading">
         <div>
           <div class="section-eyebrow"><i class="fa-solid fa-boxes-stacked"></i> Power BI Pages 2 &amp; 3 • Inventory &amp; Fleet</div>
-          <h2 class="section-title">VMI Stock Explorer &amp; Slab 5 Fleet</h2>
-          <p class="section-desc">Audit item-level VMI stock deficits and benchmark all four HD785-7 dumpers across Slab 5 (20,000–25,000 HMR).</p>
+          <h2 class="section-title">Fleet Reconciliation Benchmark &amp; VMI Stock Explorer</h2>
+          <p class="section-desc">Compare Allocated CAP Fund vs. FMC, Non-Cap &amp; GET consumption across all 13 KIM Komatsu fleet units, and audit item-level VMI stock ledger.</p>
         </div>
         <div class="segmented" id="fleetSubTabPills">
           <button class="seg-btn active" data-sub="both">Both Views</button>
-          <button class="seg-btn" data-sub="vmi">VMI Stock Only</button>
-          <button class="seg-btn" data-sub="slab5">Slab 5 Fleet Only</button>
+          <button class="seg-btn" data-sub="slab5">Fleet Benchmark Only</button>
+          <button class="seg-btn" data-sub="vmi">VMI Ledger Only</button>
         </div>
       </div>
 
@@ -665,8 +760,8 @@
         </div>
         <div class="kpi-card">
           <div class="kpi-body">
-            <div class="kpi-num" id="fleetKpiSlab5Var">₹14.77M</div>
-            <div class="kpi-name">Slab 5 4-Dumper Net Variance</div>
+            <div class="kpi-num" id="fleetKpiSlab5Var">-₹40.52M</div>
+            <div class="kpi-name" id="fleetKpiSlab5Label">Full Fleet Net CAP Balance</div>
           </div>
           <div class="kpi-circle circle-amber"><i class="fa-solid fa-truck-monster"></i></div>
         </div>
@@ -694,6 +789,8 @@
           <table class="clean-table">
             <thead>
               <tr>
+                <th>M/C Sl. No.</th>
+                <th>Equipment / Model</th>
                 <th>Slab</th>
                 <th>Year</th>
                 <th>HMR Interval</th>
@@ -719,36 +816,40 @@
         </div>
       </div>
 
-      <!-- Page 3: Slab 5 Multi-Dumper Fleet -->
+      <!-- Page 3: Multi-Equipment Fleet Reconciliation Benchmark (All 13 Units + Legacy Slab 5) -->
       <div class="card" id="cardSlab5Section">
         <div class="card-head">
           <div>
-            <div class="card-title">Page 3 — Slab 5 Multi-Dumper Fleet Benchmark</div>
-            <div class="card-subtitle">Allocated Slab 5 CAP Fund vs. Actual FMC Consumption across N10706, N10710, N10711, and N10712</div>
+            <div class="card-title" id="fleetBenchmarkTitle">All KIM Fleet Reconciliation Benchmark (13 Units • Oct 2015 – Oct 2026)</div>
+            <div class="card-subtitle" id="fleetBenchmarkSub">Allocated CAP Fund vs. Actual FMC Cap Consumption, Non-Cap &amp; GET Spend across all Dumpers, Dozers, Loaders, Grader &amp; Sprinklers</div>
           </div>
-          <select id="slab5DumperFilter" style="height:34px; padding:0 12px; border-radius:8px; border:1px solid var(--border-med); background:var(--bg-subtle); color:var(--text-primary); font-size:12.5px; font-weight:600; outline:none;">
-            <option value="ALL">All 4 Dumpers</option>
-            <option value="N10706">N10706 Only</option>
-            <option value="N10710">N10710 Only</option>
-            <option value="N10711">N10711 Only</option>
-            <option value="N10712">N10712 Only</option>
-          </select>
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <div class="segmented" id="fleetBenchModePills">
+              <button class="seg-btn active" data-bench="all_fleet">All 13 Units</button>
+              <button class="seg-btn" data-bench="slab5">Slab 5 Dumpers</button>
+            </div>
+            <select id="slab5DumperFilter" style="height:34px; padding:0 12px; border-radius:8px; border:1px solid var(--border-med); background:var(--bg-subtle); color:var(--text-primary); font-size:12.5px; font-weight:600; outline:none;">
+              <option value="ALL">All Equipments</option>
+            </select>
+          </div>
         </div>
 
         <div class="grid-2">
-          <div class="chart-box">
+          <div class="chart-box" style="height:320px;">
             <canvas id="chartSlab5Fleet"></canvas>
           </div>
-          <div class="table-box" style="max-height:270px; overflow-y:auto;">
+          <div class="table-box" style="max-height:320px; overflow-y:auto;">
             <table class="clean-table">
               <thead>
                 <tr>
-                  <th>Dumper</th>
+                  <th>M/C Sl. No.</th>
+                  <th>Machine No.</th>
+                  <th>Equipment / Model</th>
                   <th class="num">Run Hrs</th>
-                  <th class="num">Allocated Fund</th>
-                  <th class="num">Actual Spend</th>
-                  <th class="num">Variance</th>
-                  <th class="num">POs</th>
+                  <th class="num">CAP Fund (₹)</th>
+                  <th class="num">FMC Spend (₹)</th>
+                  <th class="num">Non-Cap / GET</th>
+                  <th class="num">Balance</th>
                 </tr>
               </thead>
               <tbody id="tbodySlab5Summary"></tbody>
@@ -783,20 +884,22 @@
             </div>
             <div class="form-field">
               <label for="predDumper">Target Equipment Unit</label>
-              <select id="predDumper">
-                <option value="N10706">HD785-7 • N10706</option>
-                <option value="N10710">HD785-7 • N10710</option>
-                <option value="N10711">HD785-7 • N10711</option>
-                <option value="N10712">HD785-7 • N10712</option>
-              </select>
+              <select id="predDumper"></select>
             </div>
             <div class="form-field">
               <label for="predSlabPreset">HMR Slab Rate Preset</label>
               <select id="predSlabPreset">
-                <option value="1430|1.68">SLAB 4 (15k–20k HMR) • ₹1,430/Hr</option>
-                <option value="1723|1.89">SLAB 5 (20k–25k HMR) • ₹1,723/Hr</option>
-                <option value="1329|2.02" selected>SLAB 6 (25k–30k HMR) • ₹1,329/Hr</option>
-                <option value="805|2.33">SLAB 7+ (30k–35k HMR) • ₹805/Hr</option>
+                <option value="1430|1.77|5000">HD785-7 SLAB 4 (15k–20k) • ₹1,430/Hr</option>
+                <option value="1723|1.79|5000">HD785-7 SLAB 5 (20k–25k) • ₹1,723/Hr</option>
+                <option value="1329|1.89|5000">HD785-7 SLAB 6 (25k–30k) • ₹1,329/Hr</option>
+                <option value="805|1.99|5000">HD785-7 SLAB 7 (30k–35k) • ₹805/Hr</option>
+                <option value="2251|2.09|5000" selected>HD785-7 SLAB 8 (35k–40k) • ₹2,251/Hr</option>
+                <option value="2983|2.09|5000">HD785-7 SLAB 9 (40k–45k) • ₹2,983/Hr</option>
+                <option value="2058|2.09|3000">D275A-5R SLAB 7 (18k–21k) • ₹2,058/Hr</option>
+                <option value="2213|2.09|5000">WA900-3E0 SLAB 4 (15k–20k) • ₹2,213/Hr</option>
+                <option value="1395|2.09|3500">WD600-3 SLAB 5 (14k–17.5k) • ₹1,395/Hr</option>
+                <option value="551|2.09|3000">GD825A-2 SLAB 3 (6k–9k) • ₹551/Hr</option>
+                <option value="251|2.09|3000">HD465-7E0 SLAB 3 (6k–9k) • ₹251/Hr</option>
               </select>
             </div>
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
@@ -869,9 +972,12 @@
       </div>
     </div>
 
-  </main>
+    </main>
+  </div>
 
-  <script src="dashboard_data.js"></script>
-  <script src="app.js"></script>
+  <script src="dashboard_data.js?v=8.0"></script>
+  <script src="app.js?v=8.0"></script>
+  <script src="recon_query_engine.js?v=8.0"></script>
+  <script src="chatbot.js?v=8.1"></script>
 </body>
 </html>

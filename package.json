@@ -1,0 +1,8 @@
+{
+  "name": "kim-ai-reconciliation-dashboard",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Tata Steel KIM Full-Fleet CAP Reconciliation Dashboard with real-time KIM AI Copilot (Gemini Streaming + Interactive Visual Templates)."
+}

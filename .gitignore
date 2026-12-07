@@ -6,3 +6,8 @@ desktop.ini
 __pycache__/
 *.pyc
 .vscode/
+.env
+.env.local
+.env.*.local
+.vercel/
+node_modules/
