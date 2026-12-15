@@ -1116,6 +1116,7 @@
             excelSub: r.sub_category || 'Maintenance Consumable',
             mechSub: r.material_category || 'General & Other Spares',
             spendCats: {},
+            slabs: new Set(),
             freq: 0,
             qty: 0,
             spend: 0
@@ -1127,12 +1128,15 @@
         g.qty += Number(r.qty) || 0;
         g.spend += amt;
         g.spendCats[r.category] = (g.spendCats[r.category] || 0) + amt;
+        if (r.slab && r.slab !== 'Unassigned') g.slabs.add(r.slab);
       });
       return Object.values(map).map(g => {
         const bm = getMaterialBenchmark(g.material, fcState.sdFleet, fcState.sdMc);
         const primarySpendCat = Object.entries(g.spendCats).sort((a, b) => b[1] - a[1])[0]?.[0] || 'Cap Consumption';
+        const slabsArr = Array.from(g.slabs).sort((a, b) => slabNum(a) - slabNum(b));
         return {
           ...g,
+          slabsArr,
           primarySpendCat,
           vmiAvail: vmiMap[g.material] !== undefined ? vmiMap[g.material] : null,
           ...bm
@@ -1150,11 +1154,11 @@
     ]);
 
     if (fcState.sdTab === 'benchmark') {
-      renderSlabDrawerBenchmarkTab(slabLinesRaw, buildMats);
+      renderSlabDrawerBenchmarkTab(slabLinesRaw, scopeAllSlabsLines, buildMats);
     } else if (fcState.sdTab === 'mat-slabs') {
       renderSlabDrawerMatSlabsTab(scopeAllSlabsLines, slabLinesRaw);
     } else {
-      renderSlabDrawerSubCatTab(slabLinesRaw, buildMats);
+      renderSlabDrawerSubCatTab(slabLinesRaw, scopeAllSlabsLines, buildMats);
     }
   }
 
@@ -1170,10 +1174,18 @@
     renderSlabDrawer();
   }
 
-  function renderSlabDrawerSubCatTab(slabLinesRaw, buildMats) {
-    const filteredLines = slabLinesRaw.filter(r =>
-      fcState.sdSpendCat === 'ALL' || r.category === fcState.sdSpendCat
-    );
+  function renderSlabDrawerSubCatTab(slabLinesRaw, scopeAllSlabsLines, buildMats) {
+    const isAllSlabSearch = Boolean(fcState.sdSearch);
+    const sourceLines = isAllSlabSearch ? scopeAllSlabsLines : slabLinesRaw;
+    const filteredLines = sourceLines.filter(r => {
+      if (fcState.sdSpendCat !== 'ALL' && r.category !== fcState.sdSpendCat) return false;
+      if (isAllSlabSearch) {
+        const sc = r.sub_category || 'Maintenance Consumable';
+        const hay = `${r.material} ${r.description} ${sc} ${r.material_category} ${r.slab}`.toLowerCase();
+        if (!hay.includes(fcState.sdSearch)) return false;
+      }
+      return true;
+    });
 
     // Aggregate strictly by Excel Spare Sub-Category (Maintenance Consumable, Non OEM Spare, Operational Impact, GET / Wear Part)
     const scMap = {};
@@ -1196,6 +1208,13 @@
     }
     const scSel = document.getElementById('fcSdSubCatFilter');
     if (scSel) scSel.value = fcState.sdPickedSubCat;
+
+    const scTitleEl = document.getElementById('fcSdSubCatTitle');
+    if (scTitleEl) {
+      scTitleEl.innerHTML = isAllSlabSearch
+        ? `<i class="fa-solid fa-chart-column" style="color:var(--brand-blue);"></i> Spare Consumption by Sub-Category <span class="badge badge-green" style="margin-left:5px;">All Slabs Search</span>`
+        : `<i class="fa-solid fa-chart-column" style="color:var(--brand-blue);"></i> Spare Consumption by Sub-Category (${esc(fcState.sdSlab)})`;
+    }
 
     // Compact clickable Excel Spare Sub-Category Pills
     const pillsEl = document.getElementById('fcSdSubCatPills');
@@ -1265,14 +1284,10 @@
       });
     }
 
-    // Materials Consumed inside Selected Excel Spare Sub-Category
+    // Materials Consumed inside Selected Excel Spare Sub-Category (across ALL slabs of fleet when search is active!)
     const matLines = filteredLines.filter(r => {
       const sc = r.sub_category || 'Maintenance Consumable';
       if (fcState.sdPickedSubCat !== 'ALL' && sc !== fcState.sdPickedSubCat) return false;
-      if (fcState.sdSearch) {
-        const hay = `${r.material} ${r.description} ${sc} ${r.material_category}`.toLowerCase();
-        if (!hay.includes(fcState.sdSearch)) return false;
-      }
       return true;
     });
 
@@ -1287,7 +1302,10 @@
     const matTitle = document.getElementById('fcSdMatTitle');
     const matBadge = document.getElementById('fcSdMatCountBadge');
     if (matTitle) {
-      matTitle.innerHTML = `<i class="fa-solid fa-cubes" style="color:#10b981;"></i> Materials Consumed — ${esc(fcState.sdPickedSubCat === 'ALL' ? 'All Spare Sub-Categories' : fcState.sdPickedSubCat)}`;
+      const scopeTag = isAllSlabSearch
+        ? `<span class="badge badge-green" style="margin-left:5px;">Across ALL Slabs (${esc(fcState.sdMc !== 'ALL' ? fcState.sdMc : (fcState.sdFleet === 'ALL' ? 'All Fleets' : fcState.sdFleet))})</span>`
+        : '';
+      matTitle.innerHTML = `<i class="fa-solid fa-cubes" style="color:#10b981;"></i> Materials Consumed — ${esc(fcState.sdPickedSubCat === 'ALL' ? 'All Spare Sub-Categories' : fcState.sdPickedSubCat)} ${scopeTag}`;
     }
     if (matBadge) matBadge.textContent = `${fmtNum(mats.length)} UMCs`;
 
@@ -1360,6 +1378,9 @@
             ? (isHmr ? `<strong>${fmtNum(m.avgHmr, 0)} h</strong><div style="font-size:9px;color:var(--text-muted);">${Math.round(m.avgDays)} d</div>`
               : `<strong>${Math.round(m.avgDays)} d</strong><div style="font-size:9px;color:var(--text-muted);">${fmtNum(m.avgHmr, 0)} h</div>`)
             : '—';
+          const slabBadgeTxt = isAllSlabSearch && m.slabsArr && m.slabsArr.length
+            ? `<div style="font-size:9px;color:var(--brand-blue);font-weight:700;margin-top:1px;">${esc(m.slabsArr.length <= 3 ? m.slabsArr.join(', ') : `${m.slabsArr[0]}–${m.slabsArr[m.slabsArr.length - 1]} (${m.slabsArr.length} slabs)`)}</div>`
+            : '';
           return `
             <tr data-sd-slmat="${esc(m.material)}" class="pl-row-clickable" title="Click to inspect ${esc(m.material)} life across each slab in Tab 3">
               <td>
@@ -1369,6 +1390,7 @@
               <td>
                 <div style="font-size:10px;font-weight:700;">${esc(m.excelSub)}</div>
                 <span class="badge ${spBadge}" style="font-size:8.5px;padding:0 5px;">${spLbl}</span>
+                ${slabBadgeTxt}
               </td>
               <td class="num"><strong>${m.freq}</strong></td>
               <td class="num">${fmtNum(m.qty, 0)}</td>
@@ -1387,31 +1409,41 @@
   }
 
   // DRAWER TAB 2: EXCEL SPARE SUB-CATEGORY LIFE BENCHMARK (HIGHEST / AVG / LOWEST)
-  function renderSlabDrawerBenchmarkTab(slabLinesRaw, buildMats) {
+  function renderSlabDrawerBenchmarkTab(slabLinesRaw, scopeAllSlabsLines, buildMats) {
+    const isAllSlabSearch = Boolean(fcState.sdBmSearch);
+    const sourceLines = isAllSlabSearch ? scopeAllSlabsLines : slabLinesRaw;
+
     const scCounts = {};
-    slabLinesRaw.forEach(r => {
+    sourceLines.forEach(r => {
       const sc = r.sub_category || 'Maintenance Consumable';
       scCounts[sc] = (scCounts[sc] || 0) + 1;
     });
     const bmScSel = document.getElementById('fcSdBmSubCat');
     if (bmScSel) {
-      bmScSel.innerHTML = `<option value="ALL">All Spare Sub-Categories in ${esc(fcState.sdSlab)}</option>` +
+      bmScSel.innerHTML = `<option value="ALL">All Spare Sub-Categories (${isAllSlabSearch ? 'All Slabs' : esc(fcState.sdSlab)})</option>` +
         Object.entries(scCounts).sort((a, b) => b[1] - a[1])
           .map(([sc, n]) => `<option value="${esc(sc)}">${esc(sc)} (${n} POs)</option>`).join('');
       if (fcState.sdBmSubCat !== 'ALL' && !scCounts[fcState.sdBmSubCat]) fcState.sdBmSubCat = 'ALL';
       bmScSel.value = fcState.sdBmSubCat;
     }
 
-    const lines = slabLinesRaw.filter(r => {
+    const lines = sourceLines.filter(r => {
       const sc = r.sub_category || 'Maintenance Consumable';
       if (fcState.sdBmSubCat !== 'ALL' && sc !== fcState.sdBmSubCat) return false;
       if (fcState.sdBmSpendCat !== 'ALL' && r.category !== fcState.sdBmSpendCat) return false;
-      if (fcState.sdBmSearch) {
-        const hay = `${r.material} ${r.description} ${sc} ${r.material_category}`.toLowerCase();
+      if (isAllSlabSearch) {
+        const hay = `${r.material} ${r.description} ${sc} ${r.material_category} ${r.slab}`.toLowerCase();
         if (!hay.includes(fcState.sdBmSearch)) return false;
       }
       return true;
     });
+
+    const bmTitleEl = document.getElementById('fcSdBenchTitle');
+    if (bmTitleEl) {
+      bmTitleEl.innerHTML = isAllSlabSearch
+        ? `<i class="fa-solid fa-scale-balanced" style="color:var(--brand-blue);"></i> Highest Benchmarked vs. Avg vs. Lowest Life <span class="badge badge-green" style="margin-left:5px;">All Slabs Search</span>`
+        : `<i class="fa-solid fa-scale-balanced" style="color:var(--brand-blue);"></i> Highest Benchmarked Life vs. Avg Life vs. Lowest Life`;
+    }
 
     const isHmr = fcState.sdUnit === 'hmr';
     const uWord = isHmr ? 'HMR' : 'Days';
@@ -1507,13 +1539,16 @@
           const hi = hiV(m), av = avV(m), lo = loV(m);
           const ratioPct = hi > 0 ? Math.round((lo / hi) * 100) : 100;
           const gapCls = ratioPct < 55 ? 'badge-red' : (ratioPct < 80 ? 'pl-act-verify' : 'badge-green');
+          const slabInfo = isAllSlabSearch && m.slabsArr && m.slabsArr.length
+            ? `<div style="font-size:9px;color:var(--brand-blue);font-weight:700;">${esc(m.slabsArr.length <= 3 ? m.slabsArr.join(', ') : `${m.slabsArr[0]}–${m.slabsArr[m.slabsArr.length - 1]}`)}</div>`
+            : '';
           return `
             <tr data-sd-slmat="${esc(m.material)}" class="pl-row-clickable" title="Click to view ${esc(m.material)} life across each slab in Tab 3">
               <td>
                 <strong style="font-size:11px;">${esc(m.material)}</strong>
                 <div style="max-width:185px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:var(--text-secondary);" title="${esc(m.description)}">${esc(m.description)}</div>
               </td>
-              <td style="font-size:10px;font-weight:600;">${esc(m.excelSub)}</td>
+              <td style="font-size:10px;font-weight:600;">${esc(m.excelSub)}${slabInfo}</td>
               <td class="num" style="white-space:nowrap;">
                 <strong style="color:#059669;">${fmtNum(Math.round(hi))} ${uShort}</strong>
                 <div style="font-size:9px;color:var(--text-muted);">Best: ${esc(m.bestMc)}</div>
