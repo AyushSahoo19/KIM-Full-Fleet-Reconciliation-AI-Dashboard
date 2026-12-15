@@ -9,8 +9,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=9.0" />
-  <link rel="stylesheet" href="assets/css/chatbot.css?v=9.0" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=9.1" />
+  <link rel="stylesheet" href="assets/css/chatbot.css?v=9.1" />
 </head>
 <body>
 
@@ -75,6 +75,9 @@
         <button class="tab-btn" data-view="planner" title="AI Trend Analysis & Next-Slab Spare Planner">
           <i class="fa-solid fa-brain"></i> AI Trend Planner
         </button>
+        <button class="tab-btn" data-view="material-life" title="Material / Spare Life Tracking (HMR & Days) & VMI Reorder Planner">
+          <i class="fa-solid fa-heart-pulse"></i> Material Life
+        </button>
         <button class="tab-btn" data-view="all" title="Show all sections on one continuous page">
           <i class="fa-solid fa-layer-group"></i> Full Report
         </button>
@@ -107,6 +110,14 @@
 
       <div class="sidebar-filters-stack">
         <div class="filter-field">
+          <label for="slicerFleetCohort">Fleet Cohort</label>
+          <select id="slicerFleetCohort">
+            <option value="ALL">All Fleets (21 Units)</option>
+            <option value="Old Fleet">Old Fleet (13 Units • '15–'26)</option>
+            <option value="New Fleet">New Fleet (8 Units • '20–'26)</option>
+          </select>
+        </div>
+        <div class="filter-field">
           <label for="slicerEquipment">Equipment Type</label>
           <select id="slicerEquipment">
             <option value="ALL">All Equipments (6 Types)</option>
@@ -115,7 +126,7 @@
         <div class="filter-field">
           <label for="slicerMC">M/C Sl. No. / Machine No.</label>
           <select id="slicerMC">
-            <option value="ALL">All KIM Fleet (13 Units)</option>
+            <option value="ALL">All KIM Fleet (21 Units)</option>
           </select>
         </div>
         <div class="filter-field">
@@ -137,6 +148,12 @@
             <option value="Cap Consumption">Cap Consumption (FMC)</option>
             <option value="NON-Cap Consumption">NON-Cap (NON-FMC)</option>
             <option value="GET">GET (Ground Engaging Tools)</option>
+          </select>
+        </div>
+        <div class="filter-field">
+          <label for="slicerSubCategory">Spare Sub-Category</label>
+          <select id="slicerSubCategory">
+            <option value="ALL">All Sub-Categories</option>
           </select>
         </div>
       </div>
@@ -1005,7 +1022,7 @@
       <div class="card">
         <div class="card-head">
           <div>
-            <div class="card-title"><i class="fa-solid fa-stopwatch" style="color:var(--brand-blue);"></i> Upcoming Slab Readiness &amp; Countdown Board (13 KIM Units)</div>
+            <div class="card-title"><i class="fa-solid fa-stopwatch" style="color:var(--brand-blue);"></i> Upcoming Slab Readiness &amp; Countdown Board (21 KIM Units — Old &amp; New Fleet)</div>
             <div class="card-subtitle">Sorted by remaining run hours to next contractual slab • Click any active machine row to load its Next-Slab Prediction &amp; UMC Plan below</div>
           </div>
           <span class="badge badge-blue">Synced with Sidebar &amp; Top Filters</span>
@@ -1168,14 +1185,143 @@
       </div>
     </div>
 
+    <!-- ======================================================================
+         VIEW 7: MATERIAL LIFE TRACKING (HMR & DAYS) & VMI REORDER PLANNER
+         ====================================================================== -->
+    <div class="view-panel" id="view-material-life" data-view-panel="material-life">
+      <div class="section-heading">
+        <div>
+          <div class="section-eyebrow"><i class="fa-solid fa-heart-pulse"></i> Component Lifecycle Intelligence • HMR → Life in Days • VMI Optimization</div>
+          <h2 class="section-title">Material Life Tracking &amp; VMI Replacement Planner</h2>
+          <p class="section-desc">Track empirical spare-part life in HMR and Calendar Days across all 21 Old &amp; New Fleet units using exact recorded HMR + SMR-interpolated intervals, monitor elapsed life per machine, and drive proactive VMI ordering.</p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" id="btnExportMaterialLifeCsv" type="button">
+            <i class="fa-solid fa-file-csv"></i> Export Life &amp; VMI Plan CSV
+          </button>
+        </div>
+      </div>
+
+      <!-- 4 Material Life KPIs -->
+      <div class="pl-kpi-grid" id="mlKpiGrid"></div>
+
+      <!-- Dual Executive Charts: Spare Sub-Category & Shortest/High-Impact Life -->
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title"><i class="fa-solid fa-layer-group" style="color:var(--brand-blue);"></i> Spare Sub-Category Spend &amp; Volume</div>
+              <div class="card-subtitle">Maintenance Consumable vs. Non OEM Spare vs. Operational Impact vs. GET</div>
+            </div>
+          </div>
+          <div class="chart-box-tall">
+            <canvas id="chartMlSubcatSpend"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title"><i class="fa-solid fa-stopwatch-20" style="color:#10b981;"></i> Component Life Benchmark (Days)</div>
+              <div class="card-subtitle">Repeat-verified materials (Green = Exact Recorded HMR, Blue = SMR-Derived)</div>
+            </div>
+            <div class="segmented" id="mlChartLifeModePills">
+              <button class="seg-btn active" data-mlcm="shortest">Shortest Life</button>
+              <button class="seg-btn" data-mlcm="spend">Highest Spend</button>
+            </div>
+          </div>
+          <div class="chart-box-tall">
+            <canvas id="chartMlTopShortLife"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Material Life Watchlist & VMI Reorder Table -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title"><i class="fa-solid fa-list-check" style="color:#f59e0b;"></i> Material Life Watchlist &amp; Life-Based VMI Reorder Plan</div>
+            <div class="card-subtitle">Life (Days) = Avg Life (HMR) ÷ Trailing Daily Utilization (Hrs/Day) • Click any material row to inspect machine-by-machine remaining life below</div>
+          </div>
+          <div class="segmented" id="mlStatusPills">
+            <button class="seg-btn active" data-mlst="ALL">All</button>
+            <button class="seg-btn" data-mlst="overdue">Overdue</button>
+            <button class="seg-btn" data-mlst="due_30">Due ≤30d</button>
+            <button class="seg-btn" data-mlst="due_90">Plan 31–90d</button>
+            <button class="seg-btn" data-mlst="healthy">Healthy</button>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+          <input type="text" id="mlSearchInput" class="pl-select" style="flex:1; min-width:240px; max-width:380px;" placeholder="Search UMC, product description, sub-category, or M/C..." />
+          <select id="mlBasisFilter" class="pl-select" style="min-width:230px;">
+            <option value="REPEAT" selected>Repeat-Verified Life (Exact + SMR)</option>
+            <option value="EXACT">Exact Recorded HMR Only</option>
+            <option value="ALL">All Tracked UMCs (Incl. First-Replace Est.)</option>
+          </select>
+        </div>
+
+        <div class="table-box" style="max-height:370px; overflow:auto;">
+          <table class="clean-table pl-compact-table">
+            <thead>
+              <tr>
+                <th>UMC / Life Basis</th>
+                <th>Product Description / Sub-Cat</th>
+                <th class="num">Avg Life (HMR)</th>
+                <th class="num">Avg Life (Days)</th>
+                <th>Worst Unit Elapsed</th>
+                <th>Min Days Left</th>
+                <th class="num">VMI Avail.</th>
+                <th class="num">30d Reorder</th>
+                <th>VMI Action</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyMaterialLife"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Machine-by-Machine Material Life Comparison Drilldown -->
+      <div class="card" id="mlDrilldownCard">
+        <div class="card-head">
+          <div>
+            <div class="card-title" id="mlDrillTitle"><i class="fa-solid fa-microscope" style="color:var(--brand-blue);"></i> Machine-Wise Component Life Drilldown</div>
+            <div class="card-subtitle" id="mlDrillSub">Select any material row above to compare elapsed life, last replacement HMR, and remaining days across active machines</div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="chart-box-tall">
+            <canvas id="chartMlMachineLife"></canvas>
+          </div>
+          <div class="table-box" style="max-height:310px; overflow:auto;">
+            <table class="clean-table pl-compact-table">
+              <thead>
+                <tr>
+                  <th>M/C Sl. No.</th>
+                  <th>Equipment</th>
+                  <th class="num">Curr. SMR</th>
+                  <th class="num">Last Repl. HMR</th>
+                  <th class="num">Elapsed</th>
+                  <th class="num">Days Left</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="tbodyMlMachineDetail"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
     </main>
     </div>
   </div>
 
-  <script src="data/dashboard_data.js?v=9.0"></script>
-  <script src="assets/js/core/app.js?v=9.0"></script>
-  <script src="assets/js/ai/ai_trend_planner.js?v=9.0"></script>
-  <script src="assets/js/ai/recon_query_engine.js?v=9.0"></script>
-  <script src="assets/js/ai/chatbot.js?v=9.0"></script>
+  <script src="data/dashboard_data.js?v=9.1"></script>
+  <script src="assets/js/core/app.js?v=9.1"></script>
+  <script src="assets/js/ai/ai_trend_planner.js?v=9.1"></script>
+  <script src="assets/js/ai/material_life_tracker.js?v=9.1"></script>
+  <script src="assets/js/ai/recon_query_engine.js?v=9.1"></script>
+  <script src="assets/js/ai/chatbot.js?v=9.1"></script>
 </body>
 </html>

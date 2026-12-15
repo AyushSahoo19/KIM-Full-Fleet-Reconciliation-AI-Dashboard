@@ -29,12 +29,14 @@
     division: 'ALL',
     department: 'ALL',
     section: 'ALL',
+    fleetCohort: 'ALL',
     equipment: 'ALL',
     model: 'ALL',
     mc: 'ALL',
     year: 'ALL',
     slab: 'ALL',
     category: 'ALL',
+    subCategory: 'ALL',
     trendMode: 'year',
     slabCompMode: 'combo',
     slabChartType: 'vs_cap',
@@ -141,6 +143,9 @@
       if ((viewId === 'planner' || viewId === 'all') && window.KIM_TREND_PLANNER) {
         window.KIM_TREND_PLANNER.onViewActivated();
       }
+      if ((viewId === 'material-life' || viewId === 'all') && window.KIM_MATERIAL_LIFE) {
+        window.KIM_MATERIAL_LIFE.onViewActivated();
+      }
     });
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -149,10 +154,36 @@
   window.__switchView = switchView;
 
   // ==================== SLICER INITIALIZATION & BIDIRECTIONAL LINKAGE ====================
+  function getCohortFleet() {
+    const fleet = DATA.fleetMeta || [];
+    if (state.fleetCohort === 'ALL') return fleet;
+    return fleet.filter(m => (m.fleet_cohort || 'Old Fleet') === state.fleetCohort);
+  }
+
+  function populateEquipmentSlicer() {
+    const eqEl = document.getElementById('slicerEquipment');
+    if (!eqEl) return;
+    const fleet = getCohortFleet();
+    const equips = [...new Set(fleet.map(m => m.equipment).filter(Boolean))];
+    eqEl.innerHTML = `<option value="ALL">All Equipments (${equips.length} Types)</option>` +
+      equips.map(eq => {
+        const eqUnits = fleet.filter(m => m.equipment === eq);
+        const mod = eqUnits[0] ? eqUnits[0].model : '';
+        const uWord = eqUnits.length === 1 ? 'Unit' : 'Units';
+        return `<option value="${eq}">${eq} — ${mod} (${eqUnits.length} ${uWord})</option>`;
+      }).join('');
+    if (state.equipment !== 'ALL' && !equips.includes(state.equipment)) {
+      state.equipment = 'ALL';
+      state.model = 'ALL';
+      state.mc = 'ALL';
+    }
+    eqEl.value = state.equipment;
+  }
+
   function populateMcSlicer() {
     const el = document.getElementById('slicerMC');
     if (!el) return;
-    const fleet = DATA.fleetMeta || [];
+    const fleet = getCohortFleet();
     const filteredFleet = fleet.filter(m => {
       if (state.equipment !== 'ALL' && m.equipment !== state.equipment) return false;
       if (state.model !== 'ALL' && m.model !== state.model) return false;
@@ -160,13 +191,14 @@
     });
 
     let html = '';
+    const cohortTag = state.fleetCohort === 'ALL' ? 'KIM Fleet' : state.fleetCohort;
     if (state.equipment === 'ALL' && state.model === 'ALL') {
-      html += `<option value="ALL">All KIM Fleet (${fleet.length} Units)</option>`;
+      html += `<option value="ALL">All ${cohortTag} (${fleet.length} Units)</option>`;
     } else {
       const scopeLbl = state.equipment !== 'ALL' ? state.equipment : state.model;
       const unitWord = filteredFleet.length === 1 ? 'Unit' : 'Units';
       html += `<option value="ALL">All ${scopeLbl} (${filteredFleet.length} ${unitWord})</option>`;
-      html += `<option value="ALL_FLEET">← Show All ${fleet.length} Fleet Units</option>`;
+      html += `<option value="ALL_FLEET">← Show All ${fleet.length} ${cohortTag} Units</option>`;
     }
 
     const groups = new Map();
@@ -176,10 +208,11 @@
     });
 
     groups.forEach((items, eq) => {
-      const stepK = (items[0].slab_step / 1000).toFixed(items[0].slab_step % 1000 ? 1 : 0) + 'k';
-      html += `<optgroup label="${eq} • ${items[0].model} (${stepK} HMR Slabs)">`;
+      const steps = [...new Set(items.map(u => (u.slab_step / 1000).toFixed(u.slab_step % 1000 ? 1 : 0) + 'k'))].join('/');
+      html += `<optgroup label="${eq} • ${items[0].model} (${steps} HMR Slabs)">`;
       items.forEach(m => {
-        html += `<option value="${m.mc}">${m.mc} — ${m.cust_no} (${m.model})</option>`;
+        const cTag = m.fleet_cohort === 'New Fleet' ? 'NEW' : 'OLD';
+        html += `<option value="${m.mc}">${m.mc} — ${m.cust_no} [${cTag}]</option>`;
       });
       html += `</optgroup>`;
     });
@@ -196,13 +229,14 @@
   function renderEquipmentContextStrip() {
     const pillsEl = document.getElementById('equipQuickPills');
     const stripEl = document.getElementById('activeEquipmentStrip');
-    const fleet = DATA.fleetMeta || [];
+    const fleet = getCohortFleet();
 
     if (pillsEl) {
       const eqCounts = new Map();
       fleet.forEach(m => { eqCounts.set(m.equipment, (eqCounts.get(m.equipment) || 0) + 1); });
+      const allLbl = state.fleetCohort === 'ALL' ? `All Fleet (${fleet.length})` : `${state.fleetCohort} (${fleet.length})`;
       const items = [
-        { key: 'ALL', label: `All Fleet (${fleet.length})` },
+        { key: 'ALL', label: allLbl },
         ...[...eqCounts.entries()].map(([eq, cnt]) => ({
           key: eq,
           label: `${eq.replace('WATER SPRINKLER', 'SPRINKLER')} (${cnt})`
@@ -223,24 +257,29 @@
       if (activeUnits.length === 1) {
         const u = activeUnits[0];
         stripEl.innerHTML = `
-          <span class="equip-meta-tag"><i class="fa-solid fa-truck-monster" style="color:var(--brand-blue);"></i> ${escHtml(u.equipment)}</span>
-          <span class="equip-meta-tag">Model: ${escHtml(u.model)}</span>
-          <span class="equip-meta-tag">M/C: ${escHtml(u.mc)} (${escHtml(u.cust_no)})</span>
-          <span class="equip-meta-tag">Slab: ${fmtNumber(u.slab_step)} HMR</span>
+          <span class="equip-meta-tag"><i class="fa-solid fa-truck-monster" style="color:var(--brand-blue);"></i> ${escHtml(u.equipment)} • ${escHtml(u.fleet_cohort || 'Old Fleet')}</span>
+          <span class="equip-meta-tag">Model: ${escHtml(u.model)} • ${escHtml(u.mc)} (${escHtml(u.cust_no)})</span>
+          <span class="equip-meta-tag">Slab: ${fmtNumber(u.slab_step)} HMR • ${u.avg_daily_hrs ? u.avg_daily_hrs.toFixed(1) + ' h/day' : 'Retired'}</span>
         `;
       } else if (state.equipment !== 'ALL' && activeUnits.length > 0) {
         const models = [...new Set(activeUnits.map(u => u.model))].join(', ');
         const mcs = activeUnits.map(u => `${u.mc} (${u.cust_no})`).join(' • ');
-        const step = activeUnits[0].slab_step;
+        const steps = [...new Set(activeUnits.map(u => fmtNumber(u.slab_step)))].join(' / ');
         stripEl.innerHTML = `
-          <span class="equip-meta-tag">Model: ${escHtml(models)}</span>
+          <span class="equip-meta-tag">Model: ${escHtml(models)} (${activeUnits.length} Units)</span>
           <span class="equip-meta-tag" title="${escHtml(mcs)}">Units: ${activeUnits.map(u => u.mc).join(', ')}</span>
-          <span class="equip-meta-tag">Slab: ${fmtNumber(step)} HMR</span>
+          <span class="equip-meta-tag">Slab: ${steps} HMR</span>
         `;
       } else {
+        const eqCnt = new Set(fleet.map(u => u.equipment)).size;
+        const oldCnt = fleet.filter(u => (u.fleet_cohort || 'Old Fleet') === 'Old Fleet').length;
+        const newCnt = fleet.filter(u => u.fleet_cohort === 'New Fleet').length;
+        const cohortDesc = state.fleetCohort === 'ALL'
+          ? `${oldCnt} Old + ${newCnt} New = ${fleet.length} Units`
+          : `${state.fleetCohort} • ${fleet.length} Units`;
         stripEl.innerHTML = `
-          <span class="equip-meta-tag">6 Equipment Types • 6 Models • 13 Active Units</span>
-          <span class="equip-meta-tag">Slabs: 5k / 3.5k / 3k HMR</span>
+          <span class="equip-meta-tag">${eqCnt} Types • ${cohortDesc}</span>
+          <span class="equip-meta-tag">Slabs: 6k / 5k / 3.5k / 3k HMR</span>
         `;
       }
     }
@@ -293,6 +332,7 @@
 
   function getScopedRowsForSlicers() {
     const matchEqMc = (r) => {
+      if (state.fleetCohort !== 'ALL' && (r.fleet_cohort || 'Old Fleet') !== state.fleetCohort) return false;
       if (state.equipment !== 'ALL' && r.equipment !== state.equipment) return false;
       if (state.model !== 'ALL' && r.model !== state.model) return false;
       if (state.mc !== 'ALL' && r.mc !== state.mc) return false;
@@ -435,16 +475,11 @@
     fillSelect('slicerModel', models, `All Models (${models.length})`);
 
     // Populate Equipment Type with linked Model & unit count for crystal clarity
-    const eqEl = document.getElementById('slicerEquipment');
-    if (eqEl) {
-      eqEl.innerHTML = `<option value="ALL">All Equipments (${equips.length} Types)</option>` +
-        equips.map(eq => {
-          const eqUnits = fleet.filter(m => m.equipment === eq);
-          const mod = eqUnits[0] ? eqUnits[0].model : '';
-          const uWord = eqUnits.length === 1 ? 'Unit' : 'Units';
-          return `<option value="${eq}">${eq} — ${mod} (${eqUnits.length} ${uWord})</option>`;
-        }).join('');
-    }
+    populateEquipmentSlicer();
+
+    // Populate Spare Sub-Category slicer
+    const subCats = [...new Set(DATA.capConsumption.map(r => r.sub_category).filter(Boolean))].sort();
+    fillSelect('slicerSubCategory', subCats, 'All Sub-Categories');
 
     populateMcSlicer();
     populateDependentSlicers();
@@ -465,6 +500,7 @@
 
     const yw = DATA.yearwiseCapValue.filter(r => {
       if (!r.year && !r.cap_value) return false;
+      if (state.fleetCohort !== 'ALL' && (r.fleet_cohort || 'Old Fleet') !== state.fleetCohort) return false;
       if (state.division !== 'ALL' && r.division !== state.division) return false;
       if (state.department !== 'ALL' && r.department !== state.department) return false;
       if (state.section !== 'ALL' && r.section !== state.section) return false;
@@ -474,21 +510,23 @@
       if (state.year !== 'ALL' && r.year !== state.year) return false;
       if (state.slab !== 'ALL' && r.slab !== state.slab) return false;
       if (q) {
-        const hay = `${r.mc} ${r.cust_no || ''} ${r.model} ${r.year} ${r.slab} ${r.hmr_interval} ${r.equipment} ${r.section} ${r.cost_hr}`.toLowerCase();
+        const hay = `${r.mc} ${r.cust_no || ''} ${r.model} ${r.year} ${r.slab} ${r.hmr_interval} ${r.equipment} ${r.section} ${r.cost_hr} ${r.fleet_cohort || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
 
     const cc = DATA.capConsumption.filter(r => {
+      if (state.fleetCohort !== 'ALL' && (r.fleet_cohort || 'Old Fleet') !== state.fleetCohort) return false;
       if (state.equipment !== 'ALL' && r.equipment !== state.equipment) return false;
       if (state.model !== 'ALL' && r.model !== state.model) return false;
       if (state.mc !== 'ALL' && r.mc !== state.mc) return false;
       if (state.year !== 'ALL' && r.year !== state.year) return false;
       if (state.slab !== 'ALL' && r.slab !== state.slab) return false;
       if (state.category !== 'ALL' && r.category !== state.category) return false;
+      if (state.subCategory !== 'ALL' && r.sub_category !== state.subCategory) return false;
       if (q) {
-        const hay = `${r.mc} ${r.cust_no || ''} ${r.model} ${r.equipment} ${r.material} ${r.description} ${r.slab} ${r.year} ${r.po_no} ${r.inv_no} ${r.category}`.toLowerCase();
+        const hay = `${r.mc} ${r.cust_no || ''} ${r.model} ${r.equipment} ${r.material} ${r.description} ${r.slab} ${r.year} ${r.po_no} ${r.inv_no} ${r.category} ${r.sub_category || ''} ${r.fleet_cohort || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -526,9 +564,13 @@
       const m = FLEET_MAP[state.mc];
       scopeText = m ? `${m.equipment} • ${m.mc} (${m.cust_no} • ${m.model})` : state.mc;
     } else if (state.equipment !== 'ALL') {
-      scopeText = `All ${state.equipment}${state.model !== 'ALL' ? ` (${state.model})` : ''}`;
+      const cPrefix = state.fleetCohort === 'ALL' ? '' : `${state.fleetCohort} • `;
+      scopeText = `${cPrefix}${state.equipment}${state.model !== 'ALL' ? ` (${state.model})` : ''}`;
     } else {
-      scopeText = `All KIM Fleet (${(DATA.fleetMeta || []).length} Units)`;
+      const cohortUnits = getCohortFleet().length;
+      scopeText = state.fleetCohort === 'ALL'
+        ? `All KIM Fleet (${cohortUnits} Units)`
+        : `${state.fleetCohort} (${cohortUnits} Units)`;
     }
     const yrText = state.year === 'ALL' ? 'All Years' : state.year;
     const slText = state.slab === 'ALL' ? '' : ` • ${state.slab}`;
@@ -602,6 +644,9 @@
     runPredictionCalculator();
     if (window.KIM_TREND_PLANNER) {
       window.KIM_TREND_PLANNER.syncFromDashboard(state);
+    }
+    if (window.KIM_MATERIAL_LIFE) {
+      window.KIM_MATERIAL_LIFE.syncFromDashboard(state);
     }
     window.dispatchEvent(new CustomEvent('kim-dashboard-updated'));
   }
@@ -2525,23 +2570,37 @@
         renderDashboard();
       });
     };
+    document.getElementById('slicerFleetCohort')?.addEventListener('change', (e) => {
+      state.fleetCohort = e.target.value;
+      state.mc = 'ALL';
+      state.selectedSlabForUmc = 'ALL';
+      state.vmiPage = 1;
+      populateEquipmentSlicer();
+      populateMcSlicer();
+      populateDependentSlicers();
+      syncCrossTabEquipmentContext();
+      renderDashboard();
+    });
+
     bindSlicer('slicerDivision', 'division');
     bindSlicer('slicerDepartment', 'department');
     bindSlicer('slicerSection', 'section');
     bindSlicer('slicerYear', 'year');
     bindSlicer('slicerSlab', 'slab');
     bindSlicer('slicerCategory', 'category');
+    bindSlicer('slicerSubCategory', 'subCategory');
 
     // Reset Filters
     document.getElementById('btnResetFilters').addEventListener('click', () => {
       Object.assign(state, {
-        division: 'ALL', department: 'ALL', section: 'ALL', equipment: 'ALL',
-        model: 'ALL', mc: 'ALL', year: 'ALL', slab: 'ALL', category: 'ALL',
+        fleetCohort: 'ALL', division: 'ALL', department: 'ALL', section: 'ALL', equipment: 'ALL',
+        model: 'ALL', mc: 'ALL', year: 'ALL', slab: 'ALL', category: 'ALL', subCategory: 'ALL',
         selectedSlabForUmc: 'ALL', searchQuery: '', vmiPage: 1
       });
       document.getElementById('globalSearchInput').value = '';
-      ['slicerDivision', 'slicerDepartment', 'slicerSection', 'slicerEquipment', 'slicerModel', 'slicerYear', 'slicerSlab', 'slicerCategory']
+      ['slicerFleetCohort', 'slicerDivision', 'slicerDepartment', 'slicerSection', 'slicerEquipment', 'slicerModel', 'slicerYear', 'slicerSlab', 'slicerCategory', 'slicerSubCategory']
         .forEach(id => { const el = document.getElementById(id); if (el) el.value = 'ALL'; });
+      populateEquipmentSlicer();
       populateMcSlicer();
       populateDependentSlicers();
       syncCrossTabEquipmentContext();
@@ -2724,12 +2783,14 @@
   // Public bridge for KIM AI Copilot (read live state & apply filters/views)
   window.__KIM_DASHBOARD_API = {
     getState: () => ({
+      fleetCohort: state.fleetCohort,
       equipment: state.equipment,
       model: state.model,
       mc: state.mc,
       year: state.year,
       slab: state.slab,
       category: state.category,
+      subCategory: state.subCategory,
       currencyMode: state.currencyMode,
       darkMode: state.darkMode,
       activeView: state.activeView

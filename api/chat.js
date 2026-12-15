@@ -47,7 +47,7 @@ Supported widget JSON schemas:
 \`\`\`widget
 {"type":"actions","items":[{"label":"Filter Dashboard → TRACK DOZER","action":"filter","payload":{"equipment":"TRACK DOZER"}},{"label":"Focus Unit 60242","action":"filter","payload":{"mc":"60242"}},{"label":"Open Slab & Year Analysis","action":"view","payload":{"view":"analytics"}}]}
 \`\`\`
-(Allowed views: "overview", "analytics", "decomposition", "fleet", "forecast", "planner")
+(Allowed views: "overview", "analytics", "decomposition", "fleet", "forecast", "planner", "material-life")
 
 6. **Suggested Follow-up Chips** (put at the very end, 3 concise questions):
 \`\`\`widget

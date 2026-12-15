@@ -16,12 +16,25 @@
     'HD465-7E0': { step: 3000, rates: [94.22, 104.00, 189.33, 344.00, 448.00, 2572.44, 457.78, 1069.33, 130.67, 551.11] }
   };
 
+  // Official New Fleet Slab Rates (6,000 HMR for HD785-7 / WA900-3E0; 3,000 HMR for D275A-5R; Slab 1 = Warranty Rs 0/Hr)
+  const NEW_FLEET_SLAB_RATES = {
+    'HD785-7':   { step: 6000, rates: [0, 136.17, 1102.00, 2078.33, 1634.50, 1698.67, 2251.56, 2251.56, 2251.56, 2251.56] },
+    'WA900-3E0': { step: 6000, rates: [0, 936.00, 1288.89, 1670.22, 2150.22, 2327.11, 2395.56, 2395.56, 2395.56, 2395.56] },
+    'D275A-5R':  { step: 3000, rates: [0, 1786.67, 1087.33, 3728.67, 1902.22, 1628.44, 1552.89, 1694.22, 2059.56, 2059.56] }
+  };
+
+  function getCohortRateConfig(model, cohort) {
+    if (cohort === 'New Fleet' && NEW_FLEET_SLAB_RATES[model]) return NEW_FLEET_SLAB_RATES[model];
+    return CONTRACT_SLAB_RATES[model] || { step: 5000, rates: [1000] };
+  }
+
   const PALETTE = ['#1d6ff2', '#10b981', '#f59e0b', '#ef5350', '#8b5cf6', '#06b6d4', '#ec4899'];
 
   const plState = {
     initialized: false,
     currencyMode: 'M',
     darkMode: false,
+    dashCohort: 'ALL',
     dashEquipment: 'ALL',
     dashMc: 'ALL',
     targetKey: 'EQ::DUMPER', // 'ALL' | 'EQ::<EQUIP>' | 'MC::<MC>'
@@ -164,8 +177,9 @@
     });
 
     const units = fleet.map(f => {
-      const cfg = CONTRACT_SLAB_RATES[f.model] || { step: f.slab_step || 5000, rates: [1000] };
-      const step = cfg.step;
+      const cohort = f.fleet_cohort || 'Old Fleet';
+      const cfg = getCohortRateConfig(f.model, cohort);
+      const step = f.slab_step || cfg.step;
       const rows = (ywByMc[f.mc] || []).slice().sort((a, b) => String(a.month).localeCompare(String(b.month)));
       const lastRow = rows[rows.length - 1] || {};
       const lastMonth = lastRow.month ? String(lastRow.month).slice(0, 7) : '2026-10';
@@ -210,6 +224,7 @@
       return {
         mc: f.mc,
         custNo: f.cust_no,
+        fleetCohort: cohort,
         equipment: f.equipment,
         model: f.model,
         step,
@@ -255,11 +270,12 @@
     const data = getData();
     const yw = data.yearwiseCapValue || [];
     const cc = data.capConsumption || [];
-    const cfg = CONTRACT_SLAB_RATES[unit.model] || { step: unit.step, rates: [1000] };
+    const cfg = getCohortRateConfig(unit.model, unit.fleetCohort);
     const targetSlabNum = Math.min(10, unit.currentSlabNum + slabAhead);
     const targetSlabLabel = `SLAB ${targetSlabNum}`;
     const baseRate = cfg.rates[Math.min(cfg.rates.length - 1, targetSlabNum - 1)] || cfg.rates[cfg.rates.length - 1];
-    const predCapBudget = cfg.step * baseRate * parity;
+    const effectiveParity = unit.fleetCohort === 'New Fleet' ? Math.min(parity, 1.16) : parity;
+    const predCapBudget = cfg.step * baseRate * effectiveParity;
 
     // Check peer actuals in targetSlabLabel for same model
     const peerYw = yw.filter(r => r.model === unit.model && r.slab === targetSlabLabel && r.mc !== unit.mc);
@@ -475,7 +491,8 @@
     if (!sel) return;
     const equips = ['DUMPER', 'TRACK DOZER', 'WHEEL LOADER', 'WHEEL DOZER', 'GRADER', 'WATER SPRINKLER'];
 
-    let html = `<option value="ALL">All Active Fleet (12 Units)</option>`;
+    const activeCount = readinessUnits.filter(u => !u.retired).length;
+    let html = `<option value="ALL">All Active Fleet (${activeCount} Units)</option>`;
     html += `<optgroup label="By Equipment Category (Whole Unit Group)">`;
     equips.forEach(eq => {
       const cnt = readinessUnits.filter(u => !u.retired && u.equipment === eq).length;
@@ -513,6 +530,7 @@
 
     // Filter readiness board by global dashboard filter (sidebar/top pills) if active
     const visibleUnits = readinessUnits.filter(u => {
+      if (plState.dashCohort !== 'ALL' && u.fleetCohort !== plState.dashCohort) return false;
       if (plState.dashMc !== 'ALL' && u.mc !== plState.dashMc) return false;
       if (plState.dashEquipment !== 'ALL' && u.equipment !== plState.dashEquipment) return false;
       return true;
@@ -657,6 +675,9 @@
       return;
     }
 
+    const lifeLookup = {};
+    (getData().materialLife || []).forEach(ml => { lifeLookup[ml.material] = ml; });
+
     tbody.innerHTML = filtered.slice(0, 150).map(item => {
       const catBadge = item.category === 'GET' ? 'badge-purple'
         : (item.category === 'NON-Cap Consumption' ? 'badge-amber' : 'badge-blue');
@@ -667,6 +688,10 @@
       const vmiDisplay = item.vmiAvail === null
         ? `<span style="color:var(--text-muted); font-size:11px;">Unmapped</span>`
         : `<strong style="color:${item.vmiAvail < item.predictedQty ? '#dc2626' : '#059669'};">${fmtNum(item.vmiAvail)}</strong>`;
+      const ml = lifeLookup[item.material];
+      const lifeHint = ml
+        ? `<div style="font-size:10px;color:var(--brand-blue);font-weight:600;margin-top:2px;"><i class="fa-solid fa-heart-pulse"></i> Life: ${Math.round(ml.avg_life_days)}d (${fmtNum(ml.avg_life_hmr, 0)} HMR) • ${esc(ml.sub_category)}</div>`
+        : '';
 
       return `
         <tr>
@@ -675,7 +700,8 @@
             <div style="font-size:10px;color:var(--text-muted);">${esc(item.machines)}</div>
           </td>
           <td>
-            <div style="max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;" title="${esc(item.description)}">${esc(item.description)}</div>
+            <div style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;" title="${esc(item.description)}">${esc(item.description)}</div>
+            ${lifeHint}
           </td>
           <td><span class="badge ${catBadge}">${item.category === 'NON-Cap Consumption' ? 'NON-FMC' : (item.category === 'Cap Consumption' ? 'FMC' : esc(item.category))}</span></td>
           <td><span class="badge ${basisBadge}">${esc(item.basis)}</span></td>
@@ -1208,12 +1234,14 @@ Keep it concise (<= 220 words) with exact ₹ figures.`;
     plState.currencyMode = dashState.currencyMode || 'M';
     plState.darkMode = Boolean(dashState.darkMode);
 
+    const prevCoh = plState.dashCohort;
     const prevEq = plState.dashEquipment;
     const prevMc = plState.dashMc;
+    plState.dashCohort = dashState.fleetCohort || 'ALL';
     plState.dashEquipment = dashState.equipment || 'ALL';
     plState.dashMc = dashState.mc || 'ALL';
 
-    if (plState.dashMc !== prevMc || plState.dashEquipment !== prevEq) {
+    if (plState.dashCohort !== prevCoh || plState.dashMc !== prevMc || plState.dashEquipment !== prevEq) {
       if (plState.dashMc !== 'ALL' && plState.dashMc !== '60243') {
         plState.targetKey = `MC::${plState.dashMc}`;
       } else if (plState.dashEquipment !== 'ALL') {

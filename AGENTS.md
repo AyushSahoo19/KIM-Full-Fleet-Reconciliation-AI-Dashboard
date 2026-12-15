@@ -20,27 +20,22 @@
 
 ## 2. Verified Dataset Invariants (Must Never Drift After ETL)
 
-Source of truth: `data/raw/Final Fund Vs Invoicing -Komatsu Old fleet- KIM_31.10.2026_LT.xlsx` (Oct 2015 – Oct 2026, reconciled to **0.00 variance** against `Summary upto October'26`):
+Source of truth: `data/raw/Final Fund Vs Invoicing -Komatsu Old fleet- KIM_31.10.2026_LT.xlsx` (Old Fleet, 13 units, Oct 2015 – Oct 2026) + `data/raw/Reconciliation new fleet_KIM_31.10.2026 HMR, Spare Sub Category,.xlsx` (New Fleet, 8 units, Jul 2020 – Oct 2026):
 
-| Metric | Exact Reconciled Value |
-|---|---|
-| **Fleet Scope** | **13 Units** across **6 Equipment Types / Models** (`60243` WA900-3E0 retired Jul 2017 at `673 SMR`; **12 active units**) |
-| **Monthly SMR Logs (`yearwiseCapValue`)** | `1,579` active rows (`YEAR 1 – YEAR 12`, `SLAB 1 – SLAB 9`) |
-| **Spares Invoice Lines (`capConsumption`)** | `6,320` PO lines (`Cap Consumption` FMC + `NON-Cap Consumption` + `GET`) |
-| **Allocated CAP Value (Fund)** | `₹514,966,323.67` (`₹514.97M`) |
-| **FMC CAP Consumption** | `₹555,486,244.61` (`₹555.49M`, `107.9%` utilization) |
-| **NON-Cap (NON-FMC) Spend** | `₹72,703,602.04` (`₹72.70M`) |
-| **GET Spend** | `₹99,432,481.32` (`₹99.43M`) |
-| **Total All-Category Spend** | `₹727,622,327.97` (`₹727.62M`) |
-| **Net CAP Balance (Pooled)** | `-₹40,519,920.94` (`-₹40.52M`) — **5 Surplus (`+₹27.76M`)** vs. **8 Overrun (`-₹68.28M`)** |
-| **Non-Fleet Audit Lines** | `8` lines (`₹3.06M`): `45309` (5 GET = `₹1.58M`), `Excavator` (`₹0.75M`), `-` Improvement (`₹0.37M`), `Reclaimer` (`₹0.35M`) |
-| **VMI Stock Deficits** | `567` confirmed deficit lines (`₹190.80M`) out of `3,706` VMI-tracked lines; `2,614` unmapped lines |
+| Metric | Old Fleet (13 Units) | New Fleet (8 Units) | Combined (21 Units) |
+|---|---:|---:|---:|
+| **Monthly SMR Logs (`yearwiseCapValue`)** | `1,579` rows | `574` rows | `2,153` rows |
+| **Spares Invoice Lines (`capConsumption`)** | `6,320` PO lines | `2,089` PO lines | `8,409` PO lines |
+| **Allocated CAP Value (Fund)** | `₹514.97M` | `₹184.79M` | `₹699.75M` |
+| **FMC CAP Consumption** | `₹555.49M` | `₹288.52M` | `₹844.00M` |
+| **NON-Cap (NON-FMC) & GET Spend** | `₹72.70M` / `₹99.43M` | `₹18.03M` / `₹24.28M` | `₹90.73M` / `₹123.72M` |
+| **Total All-Category Spend** | `₹727.62M` | `₹330.83M` | `₹1,058.45M` |
+| **Net CAP Balance (Pooled)** | `-₹40.52M` | `-₹103.73M` | `-₹144.25M` |
+| **Material Life Master (`materialLife`)** | Cross-enriched `3,792` sub-categories | `99.9%` Exact HMR (`2,087` rows) | **`1,497` tracked UMCs (`156` Exact HMR, `291` SMR-Derived)** |
 
 ### Contractual HMR Slab Steps (Non-Negotiable Domain Rule)
-- **5,000 HMR:** `HD785-7` (DUMPER), `WA900-3E0` (WHEEL LOADER)
-- **3,500 HMR:** `WD600-3` (WHEEL DOZER)
-- **3,000 HMR:** `D275A-5R` (TRACK DOZER), `GD825A-2` (GRADER), `HD465-7E0` (WATER SPRINKLER)
-- **USD Parity Base:** `1 USD = ₹42.00` (`parity = usd_rate / 42.0`, ranging `1.00× → 2.09×`)
+- **Old Fleet (13 Units, base ₹42/USD, parity `1.00× → 2.09×`):** `5,000 HMR` (`HD785-7`, `WA900-3E0`), `3,500 HMR` (`WD600-3`), `3,000 HMR` (`D275A-5R`, `GD825A-2`, `HD465-7E0`)
+- **New Fleet (8 Units, warranty Slab 1 `₹0/hr`, parity `1.00× → 1.16×`):** `6,000 HMR` (`HD785-7`, `WA900-3E0`), `3,000 HMR` (`D275A-5R`)
 
 ---
 
@@ -67,7 +62,8 @@ Source of truth: `data/raw/Final Fund Vs Invoicing -Komatsu Old fleet- KIM_31.10
 │       ├── core/
 │       │   └── app.js                   # Core slicers, KPIs, charts, tables & window.__KIM_DASHBOARD_API
 │       ├── ai/
-│       │   ├── ai_trend_planner.js      # AI Trend & Next-Slab Spare Planner (Modules A–E)
+│       │   ├── ai_trend_planner.js      # AI Trend & Next-Slab Spare Planner (Modules A–E, 21 units + life hints)
+│       │   ├── material_life_tracker.js # Material Life Tracking (HMR & Days), Sub-Category & VMI Reorder Planner
 │       │   ├── recon_query_engine.js    # <5ms local deterministic grounding & offline visual answers
 │       │   └── chatbot.js               # KIM AI Copilot UI, SSE parser & Chart.js/table widget renderer
 │       └── enterprise/

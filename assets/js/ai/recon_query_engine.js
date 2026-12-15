@@ -417,8 +417,9 @@
     const wantsSlab = /\b(slab|hmr|smr|interval|3000|3500|5000|overrun|spike|trend)\b/i.test(q);
     const wantsYear = /\b(year|annual|2015|2016|2017|2018|2019|2020|2021|2022|2023|2024|2025|2026|parity|cost\/hr|rate)\b/i.test(q);
     const wantsForecast = /\b(forecast|predict|future|next\s*slab|upcoming|budget|buffer|contingency|plan|order|procure|keep\s*in\s*stock|eta|countdown)\b/i.test(q);
+    const wantsLife = /\b(life|lifespan|days|hmr|overdue|replace|replacement|sub[\s-]*cat|consumable|non[\s-]*oem|operational\s*impact|new\s*fleet|old\s*fleet|cohort)\b/i.test(q);
 
-    return { scope, partKeyword, wantsComparison, wantsSpares, wantsVmi, wantsSlab, wantsYear, wantsForecast, mentionedMcs, mentionedEq };
+    return { scope, partKeyword, wantsComparison, wantsSpares, wantsVmi, wantsSlab, wantsYear, wantsForecast, wantsLife, mentionedMcs, mentionedEq };
   }
 
   function buildGroundedPayload(question, activeState = {}) {
@@ -454,6 +455,11 @@
     }
     if (intent.wantsVmi) {
       targeted.vmiHealth = getVmiDeficits(intent.scope, 12);
+    }
+    if (intent.wantsLife || intent.wantsVmi || intent.wantsForecast) {
+      if (window.KIM_MATERIAL_LIFE && typeof window.KIM_MATERIAL_LIFE.getCopilotMaterialLifeContext === 'function') {
+        targeted.materialLifeIntelligence = window.KIM_MATERIAL_LIFE.getCopilotMaterialLifeContext(intent.scope);
+      }
     }
     if (intent.wantsForecast) {
       if (window.KIM_TREND_PLANNER && typeof window.KIM_TREND_PLANNER.getCopilotPlanningContext === 'function') {
