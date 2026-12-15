@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=10.2" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=10.3" />
   <link rel="stylesheet" href="assets/css/chatbot.css?v=9.1" />
 </head>
 <body>
@@ -1985,8 +1985,11 @@
     </div>
 
     <div class="ml-cd-body">
-      <!-- 4 Slab KPIs (Shared across drawer tabs) -->
+      <!-- 4 Slab KPIs (Shared across drawer tabs — updates live on search!) -->
       <div class="ml-cd-kpi-grid" id="fcSdKpis"></div>
+
+      <!-- Live Related UMC / Material Match Strip (auto-appears while searching across all slabs) -->
+      <div class="ml-cd-mc-strip" id="fcSdSearchMatches" style="display:none;"></div>
 
       <!-- ===== DRAWER TAB 1: EXCEL SPARE SUB-CATEGORY BREAKDOWN -> MATERIALS ===== -->
       <div class="fc-sd-pane active" id="fcSdPane-subcat">
@@ -2040,6 +2043,20 @@
           </div>
           <div class="fc-drawer-chart-box" style="height:210px;">
             <canvas id="chartFcSdSubCat"></canvas>
+          </div>
+        </div>
+
+        <!-- Live Cross-Slab Consumption Graph for Searched Material(s) (auto-appears on search) -->
+        <div class="ml-cd-section" id="fcSdSearchSlabSection" style="display:none;">
+          <div class="ml-cd-section-head">
+            <div>
+              <div class="ml-cd-section-title" id="fcSdSearchSlabTitle"><i class="fa-solid fa-layer-group" style="color:#f59e0b;"></i> Slab-by-Slab Consumption for Matched Material(s)</div>
+              <div style="font-size:10.5px; color:var(--text-muted);">Live CAP / NON-CAP / GET spend across SLAB 1–SLAB 9 for the searched UMC(s) in this fleet</div>
+            </div>
+            <span class="badge badge-green" id="fcSdSearchSlabBadge">All Slabs</span>
+          </div>
+          <div class="fc-drawer-chart-box" style="height:210px;">
+            <canvas id="chartFcSdSearchSlab"></canvas>
           </div>
         </div>
 
@@ -2415,12 +2432,12 @@
     </div>
   </aside>
 
-  <script src="data/dashboard_data.js?v=10.2"></script>
-  <script src="assets/js/core/app.js?v=10.2"></script>
-  <script src="assets/js/ai/ai_trend_planner.js?v=10.2"></script>
-  <script src="assets/js/ai/material_life_tracker.js?v=10.2"></script>
-  <script src="assets/js/ai/fleet_material_consumption.js?v=10.2"></script>
-  <script src="assets/js/ai/recon_query_engine.js?v=10.2"></script>
-  <script src="assets/js/ai/chatbot.js?v=10.2"></script>
+  <script src="data/dashboard_data.js?v=10.3"></script>
+  <script src="assets/js/core/app.js?v=10.3"></script>
+  <script src="assets/js/ai/ai_trend_planner.js?v=10.3"></script>
+  <script src="assets/js/ai/material_life_tracker.js?v=10.3"></script>
+  <script src="assets/js/ai/fleet_material_consumption.js?v=10.3"></script>
+  <script src="assets/js/ai/recon_query_engine.js?v=10.3"></script>
+  <script src="assets/js/ai/chatbot.js?v=10.3"></script>
 </body>
 </html>

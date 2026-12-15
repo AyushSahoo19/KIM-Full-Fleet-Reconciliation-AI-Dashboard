@@ -535,22 +535,35 @@
       fcState.sdSort = e.target.value;
       renderSlabDrawer();
     });
-    document.getElementById('fcSdSearch')?.addEventListener('input', (e) => {
-      fcState.sdSearch = e.target.value.trim().toLowerCase();
+    // Unified live search helper across all 3 Side Panel tabs
+    const setUnifiedSdSearch = (rawVal, sourceId) => {
+      const q = String(rawVal || '').trim().toLowerCase();
+      fcState.sdSearch = q;
+      fcState.sdBmSearch = q;
+      fcState.sdSlSearch = q;
+      fcState.sdSlMaterial = null;
+      ['fcSdSearch', 'fcSdBmSearch', 'fcSdSlSearch'].forEach(id => {
+        if (id === sourceId) return;
+        const el = document.getElementById(id);
+        if (el) el.value = rawVal || '';
+      });
       renderSlabDrawer();
+    };
+    fcState._setUnifiedSdSearch = setUnifiedSdSearch;
+
+    document.getElementById('fcSdSearch')?.addEventListener('input', (e) => {
+      setUnifiedSdSearch(e.target.value, 'fcSdSearch');
     });
     document.getElementById('btnResetFcSd')?.addEventListener('click', () => {
       fcState.sdSpendCat = 'ALL';
       fcState.sdSort = 'spend_desc';
-      fcState.sdSearch = '';
       fcState.sdPickedSubCat = 'ALL';
       fcState.sdBmSubCat = 'ALL';
       const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
       setV('fcSdSubCatFilter', 'ALL');
       setV('fcSdSpendCat', 'ALL');
       setV('fcSdSort', 'spend_desc');
-      setV('fcSdSearch', '');
-      renderSlabDrawer();
+      setUnifiedSdSearch('', null);
     });
     document.querySelectorAll('#fcSdMatMetricPills .seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -569,8 +582,7 @@
       });
     });
     document.getElementById('fcSdBmSearch')?.addEventListener('input', (e) => {
-      fcState.sdBmSearch = e.target.value.trim().toLowerCase();
-      renderSlabDrawer();
+      setUnifiedSdSearch(e.target.value, 'fcSdBmSearch');
     });
 
     // Side Panel Tab 3 (Material Life by Slab) Controls
@@ -584,9 +596,7 @@
       renderSlabDrawer();
     });
     document.getElementById('fcSdSlSearch')?.addEventListener('input', (e) => {
-      fcState.sdSlSearch = e.target.value.trim().toLowerCase();
-      fcState.sdSlMaterial = null;
-      renderSlabDrawer();
+      setUnifiedSdSearch(e.target.value, 'fcSdSlSearch');
     });
     document.querySelectorAll('#fcSdSlBarModePills .seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -986,6 +996,13 @@
     fcState.sdSlab = slab || 'SLAB 4';
     fcState.sdPickedSubCat = 'ALL';
     fcState.sdBmSubCat = 'ALL';
+    fcState.sdSearch = '';
+    fcState.sdBmSearch = '';
+    fcState.sdSlSearch = '';
+    ['fcSdSearch', 'fcSdBmSearch', 'fcSdSlSearch'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
 
     const drawer = document.getElementById('fcDrawer');
     const backdrop = document.getElementById('fcDrawerBackdrop');
@@ -1050,29 +1067,48 @@
       slabSel.value = fcState.sdSlab;
     }
 
-    // Filter to exact chosen Slab
+    // Filter to exact chosen Slab (or unified cross-slab search lines when searching!)
     const slabLinesRaw = scopeAllSlabsLines.filter(r => r.slab === fcState.sdSlab);
-    const scopeTitle = fcState.sdMc !== 'ALL'
-      ? `M/C ${fcState.sdMc} (${fcState.sdFleet}) — ${fcState.sdSlab}`
-      : `${fcState.sdFleet === 'ALL' ? 'All Fleets' : `${fcState.sdFleet} Fleet`} — ${fcState.sdSlab}`;
+    const activeSearch = fcState.sdSearch || '';
+    const isUnifiedSearch = Boolean(activeSearch);
+    const searchMatchedAllSlabs = isUnifiedSearch
+      ? scopeAllSlabsLines.filter(r => {
+        const sc = r.sub_category || 'Maintenance Consumable';
+        const hay = `${r.material} ${r.description} ${sc} ${r.material_category} ${r.slab}`.toLowerCase();
+        return hay.includes(activeSearch);
+      })
+      : slabLinesRaw;
+
+    const scopeShortName = fcState.sdMc !== 'ALL'
+      ? `M/C ${fcState.sdMc} (${fcState.sdFleet})`
+      : (fcState.sdFleet === 'ALL' ? 'All Fleets' : `${fcState.sdFleet} Fleet`);
+    const scopeTitle = `${scopeShortName} — ${fcState.sdSlab}`;
 
     const tEl = document.getElementById('fcSdTitle');
     const subEl = document.getElementById('fcSdSub');
-    if (tEl) tEl.textContent = `${scopeTitle} Deep-Dive`;
+    if (tEl) {
+      tEl.textContent = isUnifiedSearch
+        ? `${scopeShortName} — Live Search: "${activeSearch.toUpperCase()}" (All Slabs)`
+        : `${scopeTitle} Deep-Dive`;
+    }
     if (subEl) {
-      subEl.textContent = `${fmtNum(slabLinesRaw.length)} PO lines in ${fcState.sdSlab} • Switch tabs for Sub-Category Materials & Benchmarked Life (High / Avg / Low)`;
+      subEl.textContent = isUnifiedSearch
+        ? `Found ${fmtNum(searchMatchedAllSlabs.length)} PO lines across ALL slabs of ${scopeShortName} • All charts & tabs updated live`
+        : `${fmtNum(slabLinesRaw.length)} PO lines in ${fcState.sdSlab} • Switch tabs for Sub-Category Materials, Benchmarks & Slab-by-Slab Life`;
     }
 
-    // Shared 4 KPIs for this Slab
-    const totCap = slabLinesRaw.filter(r => r.category === 'Cap Consumption').reduce((s, r) => s + (Number(r.total_consumption) || 0), 0);
-    const totNon = slabLinesRaw.filter(r => r.category === 'NON-Cap Consumption').reduce((s, r) => s + (Number(r.total_consumption) || 0), 0);
-    const totGet = slabLinesRaw.filter(r => r.category === 'GET').reduce((s, r) => s + (Number(r.total_consumption) || 0), 0);
+    // Shared 4 KPIs (live-updates to search matches across all slabs when searching!)
+    const kpiSource = searchMatchedAllSlabs;
+    const totCap = kpiSource.filter(r => r.category === 'Cap Consumption').reduce((s, r) => s + (Number(r.total_consumption) || 0), 0);
+    const totNon = kpiSource.filter(r => r.category === 'NON-Cap Consumption').reduce((s, r) => s + (Number(r.total_consumption) || 0), 0);
+    const totGet = kpiSource.filter(r => r.category === 'GET').reduce((s, r) => s + (Number(r.total_consumption) || 0), 0);
     const totSpend = totCap + totNon + totGet;
-    const uniqUmcs = new Set(slabLinesRaw.map(r => r.material)).size;
+    const uniqUmcs = new Set(kpiSource.map(r => r.material)).size;
+    const matchedSlabsSet = new Set(kpiSource.map(r => r.slab).filter(Boolean));
 
     const subCatTotals = {};
-    slabLinesRaw.forEach(r => {
-      const sc = subCatOf(r, fcState.sdSubGroup);
+    kpiSource.forEach(r => {
+      const sc = r.sub_category || 'Maintenance Consumable';
       subCatTotals[sc] = (subCatTotals[sc] || 0) + (Number(r.total_consumption) || 0);
     });
     const topSc = Object.entries(subCatTotals).sort((a, b) => b[1] - a[1])[0];
@@ -1081,7 +1117,7 @@
     if (kpiEl) {
       kpiEl.innerHTML = `
         <div class="ml-cd-kpi">
-          <div class="ml-cd-kpi-lbl">${esc(fcState.sdSlab)} Total Spend</div>
+          <div class="ml-cd-kpi-lbl">${isUnifiedSearch ? 'Matched Spend (All Slabs)' : `${esc(fcState.sdSlab)} Total Spend`}</div>
           <div class="ml-cd-kpi-val">${fmtCur(totSpend)}</div>
           <div class="ml-cd-kpi-sub">CAP ${fmtCur(totCap)} • NC ${fmtCur(totNon)} • GET ${fmtCur(totGet)}</div>
         </div>
@@ -1091,9 +1127,9 @@
           <div class="ml-cd-kpi-sub">Top: <strong>${topSc ? esc(topSc[0]) : '—'}</strong></div>
         </div>
         <div class="ml-cd-kpi accent-amber">
-          <div class="ml-cd-kpi-lbl">Consumed Materials</div>
+          <div class="ml-cd-kpi-lbl">${isUnifiedSearch ? 'Matched Materials' : 'Consumed Materials'}</div>
           <div class="ml-cd-kpi-val">${fmtNum(uniqUmcs)} UMCs</div>
-          <div class="ml-cd-kpi-sub">${fmtNum(slabLinesRaw.length)} PO order lines</div>
+          <div class="ml-cd-kpi-sub">${fmtNum(kpiSource.length)} PO lines${isUnifiedSearch ? ` across ${matchedSlabsSet.size} slabs` : ''}</div>
         </div>
         <div class="ml-cd-kpi accent-red">
           <div class="ml-cd-kpi-lbl">Top Sub-Category Share</div>
@@ -1101,6 +1137,72 @@
           <div class="ml-cd-kpi-sub">${topSc ? fmtCur(topSc[1]) : '—'}</div>
         </div>
       `;
+    }
+
+    // Live Related UMC / Material Quick-Match Strip (appears immediately on search)
+    const matchStripEl = document.getElementById('fcSdSearchMatches');
+    if (matchStripEl) {
+      if (!isUnifiedSearch) {
+        matchStripEl.style.display = 'none';
+      } else {
+        const mAgg = {};
+        searchMatchedAllSlabs.forEach(r => {
+          const k = r.material;
+          if (!k) return;
+          if (!mAgg[k]) mAgg[k] = { mat: k, desc: r.description || k, spend: 0, freq: 0, slabs: new Set() };
+          mAgg[k].spend += Number(r.total_consumption) || 0;
+          mAgg[k].freq += 1;
+          if (r.slab) mAgg[k].slabs.add(r.slab);
+        });
+        const related = Object.values(mAgg).sort((a, b) => (b.spend - a.spend) || (b.freq - a.freq));
+        matchStripEl.style.display = 'block';
+        matchStripEl.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div style="font-size:11.5px;font-weight:700;color:var(--text-primary);">
+              <i class="fa-solid fa-magnifying-glass" style="color:var(--brand-blue);"></i>
+              Related Materials Matching "${esc(activeSearch)}" across ALL Slabs of ${esc(scopeShortName)}
+              <span class="badge badge-green" style="margin-left:5px;">${related.length} UMC${related.length === 1 ? '' : 's'}</span>
+            </div>
+            <button class="btn btn-soft btn-sm" id="btnClearSdSearch" type="button" style="height:24px;padding:0 8px;font-size:10.5px;">
+              <i class="fa-solid fa-xmark"></i> Clear Search
+            </button>
+          </div>
+          ${related.length ? `
+            <div class="ml-cd-mc-pills">
+              ${related.slice(0, 10).map(m => {
+                const sArr = Array.from(m.slabs).sort((a, b) => slabNum(a) - slabNum(b));
+                const sTxt = sArr.length <= 2 ? sArr.join(', ') : `${sArr[0]}–${sArr[sArr.length - 1]} (${sArr.length})`;
+                return `
+                  <div class="ml-cd-mc-chip" style="cursor:pointer;" data-sd-pick-umc="${esc(m.mat)}" title="Click to focus all charts on ${esc(m.mat)}">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                      <strong style="color:var(--brand-blue);">${esc(m.mat)}</strong>
+                      <span class="badge badge-neutral" style="font-size:9px;padding:0 4px;" data-sd-life-umc="${esc(m.mat)}" title="Open Slab-by-Slab Life Graph">Life →</span>
+                    </div>
+                    <div style="font-size:10px;color:var(--text-secondary);max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(m.desc)}</div>
+                    <div style="font-size:9.5px;color:var(--text-muted);"><strong>${fmtCur(m.spend)}</strong> • ${m.freq} POs • ${esc(sTxt)}</div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : `<div style="font-size:11px;color:var(--text-muted);margin-top:6px;">No related materials found in ${esc(scopeShortName)} across any slab.</div>`}
+        `;
+
+        document.getElementById('btnClearSdSearch')?.addEventListener('click', () => {
+          if (fcState._setUnifiedSdSearch) fcState._setUnifiedSdSearch('', null);
+        });
+        matchStripEl.querySelectorAll('[data-sd-life-umc]').forEach(el => {
+          el.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            switchSdToMaterialSlabTab(el.getAttribute('data-sd-life-umc'));
+          });
+        });
+        matchStripEl.querySelectorAll('[data-sd-pick-umc]').forEach(el => {
+          el.addEventListener('click', () => {
+            const umc = el.getAttribute('data-sd-pick-umc');
+            if (fcState._setUnifiedSdSearch) fcState._setUnifiedSdSearch(umc, null);
+          });
+        });
+      }
     }
 
     // Aggregate all materials in this slab with their Benchmarked Life (High / Avg / Low)
@@ -1282,6 +1384,57 @@
           }
         }
       });
+    }
+
+    // Live Cross-Slab Consumption Graph for Searched Material(s) (SLAB 1..SLAB 9)
+    const searchSlabSec = document.getElementById('fcSdSearchSlabSection');
+    const searchSlabCanvas = document.getElementById('chartFcSdSearchSlab');
+    if (searchSlabSec) {
+      if (!isAllSlabSearch || !filteredLines.length) {
+        searchSlabSec.style.display = 'none';
+      } else {
+        searchSlabSec.style.display = 'block';
+        const sRows = aggregateBySlab(filteredLines, []);
+        const sTitle = document.getElementById('fcSdSearchSlabTitle');
+        const sBadge = document.getElementById('fcSdSearchSlabBadge');
+        if (sTitle) {
+          sTitle.innerHTML = `<i class="fa-solid fa-layer-group" style="color:#f59e0b;"></i> Slab-by-Slab Consumption for "${esc(fcState.sdSearch.toUpperCase())}"`;
+        }
+        if (sBadge) sBadge.textContent = `${sRows.length} Slab${sRows.length === 1 ? '' : 's'} • ${fmtNum(filteredLines.length)} POs`;
+        if (searchSlabCanvas && window.Chart) {
+          if (fcState.charts.sdSearchSlab) fcState.charts.sdSearchSlab.destroy();
+          fcState.charts.sdSearchSlab = new Chart(searchSlabCanvas.getContext('2d'), {
+            type: 'bar',
+            data: {
+              labels: sRows.map(r => r.slab),
+              datasets: [
+                { label: 'CAP (FMC)', data: sRows.map(r => Math.round(r.cap)), backgroundColor: 'rgba(29, 111, 242, 0.88)', borderRadius: 4 },
+                { label: 'NON-CAP', data: sRows.map(r => Math.round(r.nonCap)), backgroundColor: 'rgba(245, 158, 11, 0.88)', borderRadius: 4 },
+                { label: 'GET', data: sRows.map(r => Math.round(r.get)), backgroundColor: 'rgba(239, 68, 68, 0.84)', borderRadius: 4 }
+              ]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: {
+                legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10, weight: 600 } } },
+                tooltip: {
+                  callbacks: {
+                    afterBody: items => {
+                      const r = sRows[items[0].dataIndex];
+                      return r ? `Total: ${fmtCur(r.total)} • ${r.freq} POs • Qty ${fmtNum(r.qty, 0)}` : '';
+                    }
+                  }
+                }
+              },
+              scales: {
+                x: { stacked: true, grid: { display: false }, ticks: { font: { size: 10, weight: 700 } } },
+                y: { stacked: true, beginAtZero: true, grid: { color: gridColor() }, ticks: { callback: v => fmtCur(v), font: { size: 9.5 } } }
+              }
+            }
+          });
+        }
+      }
     }
 
     // Materials Consumed inside Selected Excel Spare Sub-Category (across ALL slabs of fleet when search is active!)
