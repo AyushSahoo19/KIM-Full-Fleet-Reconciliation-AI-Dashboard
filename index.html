@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=10.0" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=10.1" />
   <link rel="stylesheet" href="assets/css/chatbot.css?v=9.1" />
 </head>
 <body>
@@ -1720,8 +1720,8 @@
             <div>
               <label for="fcBmSubGroup">Sub-Category Grouping</label>
               <select id="fcBmSubGroup" class="pl-select">
-                <option value="mech" selected>Mechanical Sub-Category (12)</option>
-                <option value="excel">Excel Spare Sub-Category (4)</option>
+                <option value="excel" selected>Spare Sub-Category (Excel)</option>
+                <option value="mech">Component Group (12 Types)</option>
               </select>
             </div>
             <div>
@@ -1971,32 +1971,38 @@
       </div>
     </div>
 
-    <!-- 2 Tabs inside Slab Side Panel -->
+    <!-- 3 Clean Tabs inside Slab Side Panel -->
     <div class="fc-sd-tabs" id="fcSdTabs">
       <button class="fc-sd-tab active" data-fcsdt="subcat">
-        <i class="fa-solid fa-sitemap"></i> Tab 1: Sub-Category &amp; Materials Consumed
+        <i class="fa-solid fa-sitemap"></i> 1. Spare Sub-Category &amp; Materials
       </button>
       <button class="fc-sd-tab" data-fcsdt="benchmark">
-        <i class="fa-solid fa-scale-balanced"></i> Tab 2: Sub-Category Life Benchmark (High / Avg / Low)
+        <i class="fa-solid fa-scale-balanced"></i> 2. Life Benchmark (High / Avg / Low)
+      </button>
+      <button class="fc-sd-tab" data-fcsdt="mat-slabs">
+        <i class="fa-solid fa-chart-column"></i> 3. Material Life by Slab
       </button>
     </div>
 
     <div class="ml-cd-body">
-      <!-- 4 Slab KPIs (Shared across both drawer tabs) -->
+      <!-- 4 Slab KPIs (Shared across drawer tabs) -->
       <div class="ml-cd-kpi-grid" id="fcSdKpis"></div>
 
-      <!-- ===== DRAWER TAB 1: SPARE SUB-CATEGORY BREAKDOWN -> CLICK FOR MATERIALS ===== -->
+      <!-- ===== DRAWER TAB 1: EXCEL SPARE SUB-CATEGORY BREAKDOWN -> MATERIALS ===== -->
       <div class="fc-sd-pane active" id="fcSdPane-subcat">
         <div class="ml-cd-filter-grid">
           <div>
-            <label for="fcSdSubGroup">Sub-Category Grouping</label>
-            <select id="fcSdSubGroup" class="pl-select">
-              <option value="mech" selected>Component Sub-Category (12)</option>
-              <option value="excel">Excel Spare Sub-Category (4)</option>
+            <label for="fcSdSubCatFilter">Spare Sub-Category</label>
+            <select id="fcSdSubCatFilter" class="pl-select">
+              <option value="ALL">All Spare Sub-Categories</option>
+              <option value="Maintenance Consumable">Maintenance Consumable</option>
+              <option value="Non OEM Spare">Non OEM Spare</option>
+              <option value="Operational Impact">Operational Impact</option>
+              <option value="GET / Wear Part">GET / Wear Part</option>
             </select>
           </div>
           <div>
-            <label for="fcSdSpendCat">Spend Category</label>
+            <label for="fcSdSpendCat">Spend Type</label>
             <select id="fcSdSpendCat" class="pl-select">
               <option value="ALL">All (CAP + NON-CAP + GET)</option>
               <option value="Cap Consumption">CAP (FMC)</option>
@@ -2023,41 +2029,26 @@
           </div>
         </div>
 
-        <!-- Step 1: Spare Sub-Category Breakdown Bar Graph + Clickable Sub-Category Table -->
+        <!-- Compact Sub-Category Quick Pills + Bar Graph (Maintenance Consumable / Non OEM Spare / Operational Impact / GET) -->
         <div class="ml-cd-section">
           <div class="ml-cd-section-head">
             <div>
-              <div class="ml-cd-section-title" id="fcSdSubCatTitle"><i class="fa-solid fa-chart-bar" style="color:var(--brand-blue);"></i> Slab Breakdown by Spare Sub-Category</div>
-              <div style="font-size:10.5px; color:var(--text-muted);">Click <strong>any sub-category bar or row</strong> to drill into the exact materials consumed inside that sub-category below</div>
+              <div class="ml-cd-section-title" id="fcSdSubCatTitle"><i class="fa-solid fa-chart-column" style="color:var(--brand-blue);"></i> Spare Consumption by Sub-Category</div>
+              <div style="font-size:10.5px; color:var(--text-muted);">Maintenance Consumable • Non OEM Spare • Operational Impact • GET / Wear Part (click any pill or bar to filter materials below)</div>
             </div>
-            <button class="btn btn-soft btn-sm" id="btnFcSdAllSubCats" type="button" style="height:26px; font-size:11px;">Show All Sub-Categories</button>
+            <div class="fc-slab-pills" id="fcSdSubCatPills" style="margin-bottom:0;"></div>
           </div>
-          <div class="fc-drawer-dual-charts">
-            <div class="fc-drawer-chart-box" style="height:240px;">
-              <canvas id="chartFcSdSubCat"></canvas>
-            </div>
-            <div class="ml-cd-table-wrap" style="max-height:240px;">
-              <table class="clean-table pl-compact-table">
-                <thead>
-                  <tr>
-                    <th>Spare Sub-Category (Click)</th>
-                    <th class="num">UMCs</th>
-                    <th class="num">POs</th>
-                    <th class="num">Spend (₹)</th>
-                  </tr>
-                </thead>
-                <tbody id="tbodyFcSdSubCat"></tbody>
-              </table>
-            </div>
+          <div class="fc-drawer-chart-box" style="height:210px;">
+            <canvas id="chartFcSdSubCat"></canvas>
           </div>
         </div>
 
-        <!-- Step 2: Materials Consumed inside Clicked Sub-Category -->
+        <!-- Materials Consumed under Selected Spare Sub-Category -->
         <div class="ml-cd-section" id="fcSdMatSection">
           <div class="ml-cd-section-head">
             <div>
-              <div class="ml-cd-section-title" id="fcSdMatTitle"><i class="fa-solid fa-cubes" style="color:#10b981;"></i> Materials Consumed — All Sub-Categories</div>
-              <div style="font-size:10.5px; color:var(--text-muted);" id="fcSdMatSub">Material-level consumption, PO frequency, Avg Life &amp; VMI availability inside this slab</div>
+              <div class="ml-cd-section-title" id="fcSdMatTitle"><i class="fa-solid fa-cubes" style="color:#10b981;"></i> Materials Consumed — All Spare Sub-Categories</div>
+              <div style="font-size:10.5px; color:var(--text-muted);" id="fcSdMatSub">Click any material row to inspect its Slab-by-Slab Life in Tab 3</div>
             </div>
             <div style="display:flex; gap:6px; align-items:center;">
               <div class="segmented" id="fcSdMatMetricPills">
@@ -2068,15 +2059,15 @@
               <span class="badge badge-blue" id="fcSdMatCountBadge">0 UMCs</span>
             </div>
           </div>
-          <div class="fc-drawer-chart-box" style="height:220px; margin-bottom:10px;">
+          <div class="fc-drawer-chart-box" style="height:215px; margin-bottom:10px;">
             <canvas id="chartFcSdMatBar"></canvas>
           </div>
-          <div class="ml-cd-table-wrap" style="max-height:300px;">
+          <div class="ml-cd-table-wrap" style="max-height:310px;">
             <table class="clean-table pl-compact-table">
               <thead>
                 <tr>
                   <th>Material (UMC &amp; Desc)</th>
-                  <th>Sub-Cat / Spend Type</th>
+                  <th>Spare Sub-Category / Type</th>
                   <th class="num">PO Freq</th>
                   <th class="num">Qty</th>
                   <th class="num">Avg Life</th>
@@ -2094,9 +2085,9 @@
       <div class="fc-sd-pane" id="fcSdPane-benchmark">
         <div class="ml-cd-filter-grid">
           <div>
-            <label for="fcSdBmSubCat">Filter Spare Sub-Category</label>
+            <label for="fcSdBmSubCat">Spare Sub-Category</label>
             <select id="fcSdBmSubCat" class="pl-select">
-              <option value="ALL">All Sub-Categories in Slab</option>
+              <option value="ALL">All Spare Sub-Categories</option>
             </select>
           </div>
           <div>
@@ -2129,7 +2120,7 @@
           <div class="ml-cd-section-head">
             <div>
               <div class="ml-cd-section-title" id="fcSdBenchTitle"><i class="fa-solid fa-scale-balanced" style="color:var(--brand-blue);"></i> Highest Benchmarked Life vs. Avg Life vs. Lowest Life</div>
-              <div style="font-size:10.5px; color:var(--text-muted);" id="fcSdBenchSub">3-bar comparison per material consumed in this slab &amp; sub-category (Green = Highest Benchmark, Blue = Average, Red = Lowest)</div>
+              <div style="font-size:10.5px; color:var(--text-muted);" id="fcSdBenchSub">3-bar comparison per material consumed in this slab &amp; spare sub-category (click any row to view its Slab-by-Slab Life in Tab 3)</div>
             </div>
             <span class="badge badge-blue" id="fcSdBenchCountBadge">0 Materials</span>
           </div>
@@ -2144,7 +2135,7 @@
               <thead>
                 <tr>
                   <th>Material (UMC &amp; Desc)</th>
-                  <th>Sub-Category</th>
+                  <th>Spare Sub-Category</th>
                   <th class="num" id="fcSdBmColHigh">Highest Benchmark</th>
                   <th class="num" id="fcSdBmColAvg">Avg Life</th>
                   <th class="num" id="fcSdBmColLow">Lowest Life</th>
@@ -2153,6 +2144,74 @@
                 </tr>
               </thead>
               <tbody id="tbodyFcSdBenchTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== DRAWER TAB 3: MATERIAL LIFE BY SLAB (HOW MUCH LIFE IN EACH SLAB) ===== -->
+      <div class="fc-sd-pane" id="fcSdPane-mat-slabs">
+        <div class="ml-cd-filter-grid">
+          <div style="grid-column: span 2;">
+            <label for="fcSdSlMatSelect">Select Material / UMC (All Materials in Scope)</label>
+            <select id="fcSdSlMatSelect" class="pl-select"></select>
+          </div>
+          <div>
+            <label for="fcSdSlSubCatFilter">Filter by Spare Sub-Category</label>
+            <select id="fcSdSlSubCatFilter" class="pl-select">
+              <option value="ALL">All Spare Sub-Categories</option>
+              <option value="Maintenance Consumable">Maintenance Consumable</option>
+              <option value="Non OEM Spare">Non OEM Spare</option>
+              <option value="Operational Impact">Operational Impact</option>
+              <option value="GET / Wear Part">GET / Wear Part</option>
+            </select>
+          </div>
+          <div>
+            <label for="fcSdSlSearch">Quick Search Material</label>
+            <input type="text" id="fcSdSlSearch" class="pl-select" placeholder="Search UMC or part..." />
+          </div>
+        </div>
+
+        <div class="ml-mf-summary-strip" id="fcSdSlChips"></div>
+
+        <div class="ml-cd-section">
+          <div class="ml-cd-section-head">
+            <div>
+              <div class="ml-cd-section-title" id="fcSdSlChartTitle"><i class="fa-solid fa-chart-column" style="color:var(--brand-blue);"></i> Material Life Across Each Slab (SLAB 1 – SLAB 9)</div>
+              <div style="font-size:10.5px; color:var(--text-muted);" id="fcSdSlChartSub">Shows exact Days / HMR life delivered by this material in each respective slab vs. overall average</div>
+            </div>
+            <div class="segmented" id="fcSdSlBarModePills">
+              <button class="seg-btn active" data-fcsdslm="avg">Avg Life per Slab</button>
+              <button class="seg-btn" data-fcsdslm="hl">High / Avg / Low</button>
+            </div>
+          </div>
+          <div class="fc-drawer-chart-box" style="height:285px;">
+            <canvas id="chartFcSdMatSlabLife"></canvas>
+          </div>
+        </div>
+
+        <div class="ml-cd-section">
+          <div class="ml-cd-section-head">
+            <div>
+              <div class="ml-cd-section-title"><i class="fa-solid fa-table-list" style="color:#10b981;"></i> Slab-by-Slab Life Breakdown Table</div>
+              <div style="font-size:10.5px; color:var(--text-muted);">Observed life intervals (Days &amp; HMR), highest/lowest spread, PO frequency &amp; spend per slab</div>
+            </div>
+            <span class="badge badge-blue" id="fcSdSlCountBadge">0 Slabs</span>
+          </div>
+          <div class="ml-cd-table-wrap" style="max-height:300px;">
+            <table class="clean-table pl-compact-table">
+              <thead>
+                <tr>
+                  <th>HMR Slab</th>
+                  <th class="num">Obs. Intervals</th>
+                  <th class="num">Avg Life (Days)</th>
+                  <th class="num">Avg Life (HMR)</th>
+                  <th class="num" id="fcSdSlColSpread">High / Low</th>
+                  <th class="num">vs. Overall Avg</th>
+                  <th class="num">POs / Spend</th>
+                </tr>
+              </thead>
+              <tbody id="tbodyFcSdMatSlabTable"></tbody>
             </table>
           </div>
         </div>
@@ -2356,12 +2415,12 @@
     </div>
   </aside>
 
-  <script src="data/dashboard_data.js?v=10.0"></script>
-  <script src="assets/js/core/app.js?v=10.0"></script>
-  <script src="assets/js/ai/ai_trend_planner.js?v=10.0"></script>
-  <script src="assets/js/ai/material_life_tracker.js?v=10.0"></script>
-  <script src="assets/js/ai/fleet_material_consumption.js?v=10.0"></script>
-  <script src="assets/js/ai/recon_query_engine.js?v=10.0"></script>
-  <script src="assets/js/ai/chatbot.js?v=10.0"></script>
+  <script src="data/dashboard_data.js?v=10.1"></script>
+  <script src="assets/js/core/app.js?v=10.1"></script>
+  <script src="assets/js/ai/ai_trend_planner.js?v=10.1"></script>
+  <script src="assets/js/ai/material_life_tracker.js?v=10.1"></script>
+  <script src="assets/js/ai/fleet_material_consumption.js?v=10.1"></script>
+  <script src="assets/js/ai/recon_query_engine.js?v=10.1"></script>
+  <script src="assets/js/ai/chatbot.js?v=10.1"></script>
 </body>
 </html>

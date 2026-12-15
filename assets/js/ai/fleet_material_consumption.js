@@ -5,6 +5,12 @@
 
 (function () {
   const FLEET_ORDER = ['DUMPER', 'TRACK DOZER', 'WHEEL LOADER', 'WHEEL DOZER', 'GRADER', 'WATER SPRINKLER'];
+  const EXCEL_SUBCAT_COLORS = {
+    'Maintenance Consumable': 'rgba(29, 111, 242, 0.88)',
+    'Non OEM Spare':          'rgba(139, 92, 246, 0.88)',
+    'Operational Impact':     'rgba(245, 158, 11, 0.88)',
+    'GET / Wear Part':        'rgba(239, 68, 68, 0.85)'
+  };
   const UNIT_PALETTE = [
     '#1d6ff2', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6',
     '#06b6d4', '#ec4899', '#14b8a6', '#f97316', '#6366f1', '#84cc16'
@@ -31,7 +37,7 @@
     // Sub-Tab 2 (Material Life Benchmarking Fleet x Slab)
     bmSlab: 'ALL',
     bmMc: 'ALL',
-    bmSubGroup: 'mech',         // 'mech' | 'excel'
+    bmSubGroup: 'excel',        // 'excel' (default) | 'mech'
     bmSubCat: 'ALL',
     bmSpendCat: 'ALL',
     bmUnit: 'days',             // 'days' | 'hmr'
@@ -44,14 +50,14 @@
     procSpendCat: 'ALL',
     procAction: 'ALL',
     procSearch: '',
-    // Slide-Over Slab Side Panel
+    // Slide-Over Slab Side Panel (Uses exact Excel Spare Sub-Category!)
     sdOpen: false,
-    sdTab: 'subcat',            // 'subcat' | 'benchmark'
+    sdTab: 'subcat',            // 'subcat' | 'benchmark' | 'mat-slabs'
     sdFleet: 'DUMPER',          // 'ALL' | 'DUMPER' | ...
     sdMc: 'ALL',                // 'ALL' (Fleet Overall) | specific M/C
     sdSlab: 'SLAB 4',
     sdUnit: 'days',             // 'days' | 'hmr'
-    sdSubGroup: 'mech',         // 'mech' | 'excel'
+    sdSubGroup: 'excel',        // always Excel Spare Sub-Category in Side Panel
     sdSpendCat: 'ALL',
     sdSort: 'spend_desc',
     sdSearch: '',
@@ -62,6 +68,11 @@
     sdBmSpendCat: 'ALL',
     sdBmSort: 'high_desc',
     sdBmSearch: '',
+    // Side Panel Tab 3 (Material Life by Slab) controls
+    sdSlMaterial: null,
+    sdSlSubCat: 'ALL',
+    sdSlSearch: '',
+    sdSlBarMode: 'avg',         // 'avg' | 'hl'
     // Caches & chart instances
     lifeMap: null,
     vmiMap: null,
@@ -511,10 +522,9 @@
       });
     });
 
-    document.getElementById('fcSdSubGroup')?.addEventListener('change', (e) => {
-      fcState.sdSubGroup = e.target.value;
-      fcState.sdPickedSubCat = 'ALL';
-      fcState.sdBmSubCat = 'ALL';
+    document.getElementById('fcSdSubCatFilter')?.addEventListener('change', (e) => {
+      fcState.sdPickedSubCat = e.target.value;
+      fcState.sdBmSubCat = e.target.value;
       renderSlabDrawer();
     });
     document.getElementById('fcSdSpendCat')?.addEventListener('change', (e) => {
@@ -534,14 +544,12 @@
       fcState.sdSort = 'spend_desc';
       fcState.sdSearch = '';
       fcState.sdPickedSubCat = 'ALL';
+      fcState.sdBmSubCat = 'ALL';
       const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+      setV('fcSdSubCatFilter', 'ALL');
       setV('fcSdSpendCat', 'ALL');
       setV('fcSdSort', 'spend_desc');
       setV('fcSdSearch', '');
-      renderSlabDrawer();
-    });
-    document.getElementById('btnFcSdAllSubCats')?.addEventListener('click', () => {
-      fcState.sdPickedSubCat = 'ALL';
       renderSlabDrawer();
     });
     document.querySelectorAll('#fcSdMatMetricPills .seg-btn').forEach(btn => {
@@ -563,6 +571,29 @@
     document.getElementById('fcSdBmSearch')?.addEventListener('input', (e) => {
       fcState.sdBmSearch = e.target.value.trim().toLowerCase();
       renderSlabDrawer();
+    });
+
+    // Side Panel Tab 3 (Material Life by Slab) Controls
+    document.getElementById('fcSdSlMatSelect')?.addEventListener('change', (e) => {
+      fcState.sdSlMaterial = e.target.value;
+      renderSlabDrawer();
+    });
+    document.getElementById('fcSdSlSubCatFilter')?.addEventListener('change', (e) => {
+      fcState.sdSlSubCat = e.target.value;
+      fcState.sdSlMaterial = null;
+      renderSlabDrawer();
+    });
+    document.getElementById('fcSdSlSearch')?.addEventListener('input', (e) => {
+      fcState.sdSlSearch = e.target.value.trim().toLowerCase();
+      fcState.sdSlMaterial = null;
+      renderSlabDrawer();
+    });
+    document.querySelectorAll('#fcSdSlBarModePills .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        fcState.sdSlBarMode = btn.getAttribute('data-fcsdslm');
+        document.querySelectorAll('#fcSdSlBarModePills .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+        renderSlabDrawer();
+      });
     });
 
     document.getElementById('btnExportFcSdCsv')?.addEventListener('click', () => {
@@ -1120,9 +1151,23 @@
 
     if (fcState.sdTab === 'benchmark') {
       renderSlabDrawerBenchmarkTab(slabLinesRaw, buildMats);
+    } else if (fcState.sdTab === 'mat-slabs') {
+      renderSlabDrawerMatSlabsTab(scopeAllSlabsLines, slabLinesRaw);
     } else {
       renderSlabDrawerSubCatTab(slabLinesRaw, buildMats);
     }
+  }
+
+  function switchSdToMaterialSlabTab(materialCode) {
+    fcState.sdSlMaterial = materialCode;
+    fcState.sdTab = 'mat-slabs';
+    document.querySelectorAll('#fcSdTabs .fc-sd-tab').forEach(b =>
+      b.classList.toggle('active', b.getAttribute('data-fcsdt') === 'mat-slabs')
+    );
+    document.querySelectorAll('#fcDrawer .fc-sd-pane').forEach(p =>
+      p.classList.toggle('active', p.id === 'fcSdPane-mat-slabs')
+    );
+    renderSlabDrawer();
   }
 
   function renderSlabDrawerSubCatTab(slabLinesRaw, buildMats) {
@@ -1130,17 +1175,18 @@
       fcState.sdSpendCat === 'ALL' || r.category === fcState.sdSpendCat
     );
 
-    // Aggregate by Sub-Category
+    // Aggregate strictly by Excel Spare Sub-Category (Maintenance Consumable, Non OEM Spare, Operational Impact, GET / Wear Part)
     const scMap = {};
     filteredLines.forEach(r => {
-      const sc = subCatOf(r, fcState.sdSubGroup);
-      if (!scMap[sc]) scMap[sc] = { sc, spend: 0, cap: 0, nonCap: 0, get: 0, freq: 0, umcs: new Set() };
+      const sc = r.sub_category || 'Maintenance Consumable';
+      if (!scMap[sc]) scMap[sc] = { sc, spend: 0, cap: 0, nonCap: 0, get: 0, freq: 0, qty: 0, umcs: new Set() };
       const amt = Number(r.total_consumption) || 0;
       scMap[sc].spend += amt;
       if (r.category === 'Cap Consumption') scMap[sc].cap += amt;
       else if (r.category === 'NON-Cap Consumption') scMap[sc].nonCap += amt;
       else if (r.category === 'GET') scMap[sc].get += amt;
       scMap[sc].freq += 1;
+      scMap[sc].qty += Number(r.qty) || 0;
       if (r.material) scMap[sc].umcs.add(r.material);
     });
 
@@ -1148,28 +1194,49 @@
     if (fcState.sdPickedSubCat !== 'ALL' && !scMap[fcState.sdPickedSubCat]) {
       fcState.sdPickedSubCat = 'ALL';
     }
+    const scSel = document.getElementById('fcSdSubCatFilter');
+    if (scSel) scSel.value = fcState.sdPickedSubCat;
 
-    // Sub-Category Bar Graph
+    // Compact clickable Excel Spare Sub-Category Pills
+    const pillsEl = document.getElementById('fcSdSubCatPills');
+    if (pillsEl) {
+      pillsEl.innerHTML =
+        `<button type="button" class="fc-slab-pill ${fcState.sdPickedSubCat === 'ALL' ? 'active' : ''}" data-sd-pill="ALL">All (${filteredLines.length} POs)</button>` +
+        scRows.map(r => `<button type="button" class="fc-slab-pill ${fcState.sdPickedSubCat === r.sc ? 'active' : ''}" data-sd-pill="${esc(r.sc)}">${esc(r.sc)} (${fmtCur(r.spend)})</button>`).join('');
+
+      pillsEl.querySelectorAll('button[data-sd-pill]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const picked = btn.getAttribute('data-sd-pill');
+          fcState.sdPickedSubCat = picked;
+          fcState.sdBmSubCat = picked;
+          renderSlabDrawer();
+        });
+      });
+    }
+
+    // Excel Spare Sub-Category Bar Graph (CAP / NON-CAP / GET or Distinct Sub-Category Colors)
     const scCanvas = document.getElementById('chartFcSdSubCat');
     if (scCanvas && window.Chart) {
       if (fcState.charts.sdSubCat) fcState.charts.sdSubCat.destroy();
       fcState.charts.sdSubCat = new Chart(scCanvas.getContext('2d'), {
         type: 'bar',
         data: {
-          labels: scRows.map(r => r.sc.length > 22 ? r.sc.slice(0, 21) + '…' : r.sc),
+          labels: scRows.map(r => `${r.sc} (${r.umcs.size} UMCs)`),
           datasets: [{
-            label: 'Sub-Category Spend (₹)',
+            label: 'Sub-Category Consumption (₹)',
             data: scRows.map(r => Math.round(r.spend)),
             backgroundColor: scRows.map(r =>
-              r.sc === fcState.sdPickedSubCat ? '#f59e0b' : 'rgba(29, 111, 242, 0.85)'
+              r.sc === fcState.sdPickedSubCat
+                ? '#0f172a'
+                : (EXCEL_SUBCAT_COLORS[r.sc] || 'rgba(29, 111, 242, 0.85)')
             ),
-            borderRadius: 5
+            borderRadius: 6,
+            maxBarThickness: 56
           }]
         },
         options: {
           responsive: true,
           maintainAspectRatio: false,
-          indexAxis: 'y',
           onClick: (_evt, els) => {
             if (!els || !els.length) return;
             const picked = scRows[els[0].index];
@@ -1185,49 +1252,25 @@
               callbacks: {
                 label: ctx => {
                   const r = scRows[ctx.dataIndex];
-                  return `${r.sc}: ${fmtCur(r.spend)} • ${r.umcs.size} UMCs • ${r.freq} POs (Click to view materials)`;
+                  return `${r.sc}: ${fmtCur(r.spend)} • ${r.umcs.size} UMCs • ${r.freq} POs • Qty ${fmtNum(r.qty, 0)} (Click to filter materials)`;
                 }
               }
             }
           },
           scales: {
-            x: { beginAtZero: true, grid: { color: gridColor() }, ticks: { callback: v => fmtCur(v), font: { size: 9.5 } } },
-            y: { grid: { display: false }, ticks: { font: { size: 9.5, weight: 600 } } }
+            x: { grid: { display: false }, ticks: { font: { size: 10.5, weight: 700 } } },
+            y: { beginAtZero: true, grid: { color: gridColor() }, ticks: { callback: v => fmtCur(v), font: { size: 9.5 } } }
           }
         }
       });
     }
 
-    // Sub-Category Table
-    const scTbody = document.getElementById('tbodyFcSdSubCat');
-    if (scTbody) {
-      scTbody.innerHTML = scRows.map(r => {
-        const isSel = r.sc === fcState.sdPickedSubCat;
-        return `
-          <tr data-sd-sc="${esc(r.sc)}" class="pl-row-clickable ${isSel ? 'pl-row-selected' : ''}">
-            <td><strong>${esc(r.sc)}</strong></td>
-            <td class="num">${r.umcs.size}</td>
-            <td class="num">${r.freq}</td>
-            <td class="num"><strong style="color:var(--brand-blue);">${fmtCur(r.spend)}</strong></td>
-          </tr>
-        `;
-      }).join('');
-
-      scTbody.querySelectorAll('tr[data-sd-sc]').forEach(tr => {
-        tr.addEventListener('click', () => {
-          const sc = tr.getAttribute('data-sd-sc');
-          fcState.sdPickedSubCat = fcState.sdPickedSubCat === sc ? 'ALL' : sc;
-          fcState.sdBmSubCat = fcState.sdPickedSubCat;
-          renderSlabDrawer();
-        });
-      });
-    }
-
-    // Step 2: Materials inside clicked Sub-Category
+    // Materials Consumed inside Selected Excel Spare Sub-Category
     const matLines = filteredLines.filter(r => {
-      if (fcState.sdPickedSubCat !== 'ALL' && subCatOf(r, fcState.sdSubGroup) !== fcState.sdPickedSubCat) return false;
+      const sc = r.sub_category || 'Maintenance Consumable';
+      if (fcState.sdPickedSubCat !== 'ALL' && sc !== fcState.sdPickedSubCat) return false;
       if (fcState.sdSearch) {
-        const hay = `${r.material} ${r.description} ${r.sub_category} ${r.material_category}`.toLowerCase();
+        const hay = `${r.material} ${r.description} ${sc} ${r.material_category}`.toLowerCase();
         if (!hay.includes(fcState.sdSearch)) return false;
       }
       return true;
@@ -1244,7 +1287,7 @@
     const matTitle = document.getElementById('fcSdMatTitle');
     const matBadge = document.getElementById('fcSdMatCountBadge');
     if (matTitle) {
-      matTitle.innerHTML = `<i class="fa-solid fa-cubes" style="color:#10b981;"></i> Materials Consumed — ${esc(fcState.sdPickedSubCat === 'ALL' ? 'All Sub-Categories' : fcState.sdPickedSubCat)}`;
+      matTitle.innerHTML = `<i class="fa-solid fa-cubes" style="color:#10b981;"></i> Materials Consumed — ${esc(fcState.sdPickedSubCat === 'ALL' ? 'All Spare Sub-Categories' : fcState.sdPickedSubCat)}`;
     }
     if (matBadge) matBadge.textContent = `${fmtNum(mats.length)} UMCs`;
 
@@ -1264,13 +1307,18 @@
           datasets: [{
             label: mm === 'freq' ? 'PO Frequency' : (mm === 'qty' ? 'Qty' : 'Consumption (₹)'),
             data: topM.map(m => mm === 'freq' ? m.freq : (mm === 'qty' ? Math.round(m.qty) : Math.round(m.spend))),
-            backgroundColor: mm === 'freq' ? 'rgba(16, 185, 129, 0.85)' : (mm === 'qty' ? 'rgba(139, 92, 246, 0.85)' : 'rgba(29, 111, 242, 0.86)'),
+            backgroundColor: topM.map(m => EXCEL_SUBCAT_COLORS[m.excelSub] || 'rgba(29, 111, 242, 0.86)'),
             borderRadius: 4
           }]
         },
         options: {
           responsive: true,
           maintainAspectRatio: false,
+          onClick: (_evt, els) => {
+            if (!els || !els.length) return;
+            const picked = topM[els[0].index];
+            if (picked) switchSdToMaterialSlabTab(picked.material);
+          },
           plugins: {
             legend: { display: false },
             tooltip: {
@@ -1281,7 +1329,7 @@
                 },
                 label: ctx => {
                   const m = topM[ctx.dataIndex];
-                  return `Spend: ${fmtCur(m.spend)} • Freq: ${m.freq} POs • Qty: ${fmtNum(m.qty, 0)} • Avg Life: ${m.hasLife ? `${Math.round(m.avgDays)}d (${fmtNum(m.avgHmr, 0)}h)` : '—'}`;
+                  return `${m.excelSub} • Spend: ${fmtCur(m.spend)} • Freq: ${m.freq} POs • Qty: ${fmtNum(m.qty, 0)} (Click to view Slab-by-Slab Life)`;
                 }
               }
             }
@@ -1298,7 +1346,7 @@
       });
     }
 
-    // Materials Table
+    // Materials Table (Click any row -> opens Tab 3 Material Life by Slab!)
     const mTbody = document.getElementById('tbodyFcSdMatTable');
     if (mTbody) {
       if (!mats.length) {
@@ -1313,13 +1361,13 @@
               : `<strong>${Math.round(m.avgDays)} d</strong><div style="font-size:9px;color:var(--text-muted);">${fmtNum(m.avgHmr, 0)} h</div>`)
             : '—';
           return `
-            <tr>
+            <tr data-sd-slmat="${esc(m.material)}" class="pl-row-clickable" title="Click to inspect ${esc(m.material)} life across each slab in Tab 3">
               <td>
                 <strong style="font-size:11px;">${esc(m.material)}</strong>
                 <div style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:var(--text-secondary);" title="${esc(m.description)}">${esc(m.description)}</div>
               </td>
               <td>
-                <div style="font-size:10px;font-weight:600;">${esc(m.subCat)}</div>
+                <div style="font-size:10px;font-weight:700;">${esc(m.excelSub)}</div>
                 <span class="badge ${spBadge}" style="font-size:8.5px;padding:0 5px;">${spLbl}</span>
               </td>
               <td class="num"><strong>${m.freq}</strong></td>
@@ -1330,21 +1378,24 @@
             </tr>
           `;
         }).join('');
+
+        mTbody.querySelectorAll('tr[data-sd-slmat]').forEach(tr => {
+          tr.addEventListener('click', () => switchSdToMaterialSlabTab(tr.getAttribute('data-sd-slmat')));
+        });
       }
     }
   }
 
-  // DRAWER TAB 2: SUB-CATEGORY MATERIAL LIFE BENCHMARK (HIGHEST / AVG / LOWEST)
+  // DRAWER TAB 2: EXCEL SPARE SUB-CATEGORY LIFE BENCHMARK (HIGHEST / AVG / LOWEST)
   function renderSlabDrawerBenchmarkTab(slabLinesRaw, buildMats) {
-    // Populate sub-category dropdown for this slab
     const scCounts = {};
     slabLinesRaw.forEach(r => {
-      const sc = subCatOf(r, fcState.sdSubGroup);
+      const sc = r.sub_category || 'Maintenance Consumable';
       scCounts[sc] = (scCounts[sc] || 0) + 1;
     });
     const bmScSel = document.getElementById('fcSdBmSubCat');
     if (bmScSel) {
-      bmScSel.innerHTML = `<option value="ALL">All Sub-Categories in ${esc(fcState.sdSlab)}</option>` +
+      bmScSel.innerHTML = `<option value="ALL">All Spare Sub-Categories in ${esc(fcState.sdSlab)}</option>` +
         Object.entries(scCounts).sort((a, b) => b[1] - a[1])
           .map(([sc, n]) => `<option value="${esc(sc)}">${esc(sc)} (${n} POs)</option>`).join('');
       if (fcState.sdBmSubCat !== 'ALL' && !scCounts[fcState.sdBmSubCat]) fcState.sdBmSubCat = 'ALL';
@@ -1352,10 +1403,11 @@
     }
 
     const lines = slabLinesRaw.filter(r => {
-      if (fcState.sdBmSubCat !== 'ALL' && subCatOf(r, fcState.sdSubGroup) !== fcState.sdBmSubCat) return false;
+      const sc = r.sub_category || 'Maintenance Consumable';
+      if (fcState.sdBmSubCat !== 'ALL' && sc !== fcState.sdBmSubCat) return false;
       if (fcState.sdBmSpendCat !== 'ALL' && r.category !== fcState.sdBmSpendCat) return false;
       if (fcState.sdBmSearch) {
-        const hay = `${r.material} ${r.description} ${r.material_category} ${r.sub_category}`.toLowerCase();
+        const hay = `${r.material} ${r.description} ${sc} ${r.material_category}`.toLowerCase();
         if (!hay.includes(fcState.sdBmSearch)) return false;
       }
       return true;
@@ -1399,7 +1451,6 @@
     if (cA) cA.textContent = `Avg (${uWord})`;
     if (cL) cL.textContent = `Lowest (${uWord})`;
 
-    // 3-Bar Grouped Chart: Highest Benchmark vs Average vs Lowest Life
     const canvas = document.getElementById('chartFcSdBenchBar');
     if (canvas && window.Chart) {
       if (fcState.charts.sdBenchBar) fcState.charts.sdBenchBar.destroy();
@@ -1417,6 +1468,11 @@
         options: {
           responsive: true,
           maintainAspectRatio: false,
+          onClick: (_evt, els) => {
+            if (!els || !els.length) return;
+            const picked = top[els[0].index];
+            if (picked) switchSdToMaterialSlabTab(picked.material);
+          },
           plugins: {
             legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10, weight: 600 } } },
             tooltip: {
@@ -1452,12 +1508,12 @@
           const ratioPct = hi > 0 ? Math.round((lo / hi) * 100) : 100;
           const gapCls = ratioPct < 55 ? 'badge-red' : (ratioPct < 80 ? 'pl-act-verify' : 'badge-green');
           return `
-            <tr>
+            <tr data-sd-slmat="${esc(m.material)}" class="pl-row-clickable" title="Click to view ${esc(m.material)} life across each slab in Tab 3">
               <td>
                 <strong style="font-size:11px;">${esc(m.material)}</strong>
                 <div style="max-width:185px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:var(--text-secondary);" title="${esc(m.description)}">${esc(m.description)}</div>
               </td>
-              <td style="font-size:10px;">${esc(m.subCat)}</td>
+              <td style="font-size:10px;font-weight:600;">${esc(m.excelSub)}</td>
               <td class="num" style="white-space:nowrap;">
                 <strong style="color:#059669;">${fmtNum(Math.round(hi))} ${uShort}</strong>
                 <div style="font-size:9px;color:var(--text-muted);">Best: ${esc(m.bestMc)}</div>
@@ -1472,7 +1528,284 @@
             </tr>
           `;
         }).join('');
+
+        tbody.querySelectorAll('tr[data-sd-slmat]').forEach(tr => {
+          tr.addEventListener('click', () => switchSdToMaterialSlabTab(tr.getAttribute('data-sd-slmat')));
+        });
       }
+    }
+  }
+
+  // ==========================================================================
+  // DRAWER TAB 3: MATERIAL LIFE BY SLAB (HOW MUCH LIFE EACH MATERIAL GAVE IN EACH SLAB)
+  // ==========================================================================
+  function computeMaterialLifeAcrossSlabs(materialCode, scopeAllSlabsLines) {
+    const fleetMeta = getData().fleetMeta || [];
+    const dailyByMc = {};
+    fleetMeta.forEach(u => { dailyByMc[u.mc] = u.avg_daily_hrs > 0 ? u.avg_daily_hrs : 8.5; });
+
+    const matLines = scopeAllSlabsLines.filter(r => r.material === materialCode);
+    const slabBuckets = {};
+    const ensure = s => {
+      if (!slabBuckets[s]) {
+        slabBuckets[s] = { slab: s, hmrs: [], days: [], poFreq: 0, qty: 0, spend: 0, mcs: new Set() };
+      }
+      return slabBuckets[s];
+    };
+
+    // Track PO frequency, qty, spend per slab
+    matLines.forEach(r => {
+      if (!r.slab || r.slab === 'Unassigned') return;
+      const g = ensure(r.slab);
+      g.poFreq += 1;
+      g.qty += Number(r.qty) || 0;
+      g.spend += Number(r.total_consumption) || 0;
+      if (r.mc) g.mcs.add(r.mc);
+    });
+
+    // Compute genuine replacement intervals per machine, attributing each realized life interval to ev[i].slab
+    const byMc = {};
+    matLines.forEach(r => {
+      if (r.effective_hmr > 0 && r.mc) {
+        (byMc[r.mc] = byMc[r.mc] || []).push(r);
+      }
+    });
+
+    Object.entries(byMc).forEach(([mc, arr]) => {
+      arr.sort((a, b) => (a.effective_hmr - b.effective_hmr) || String(a.inv_date || '').localeCompare(String(b.inv_date || '')));
+      const evs = [];
+      arr.forEach(z => {
+        if (evs.length && (Math.abs(z.effective_hmr - evs[evs.length - 1].hmr) <= 35 || (z.inv_date && z.inv_date === evs[evs.length - 1].date))) {
+          evs[evs.length - 1].qty += Number(z.qty) || 0;
+        } else {
+          evs.push({ hmr: z.effective_hmr, date: z.inv_date || '', slab: z.slab, qty: Number(z.qty) || 0 });
+        }
+      });
+      const daily = dailyByMc[mc] || 8.5;
+      for (let i = 1; i < evs.length; i++) {
+        const dh = evs[i].hmr - evs[i - 1].hmr;
+        if (dh >= 50 && evs[i].slab && evs[i].slab !== 'Unassigned') {
+          let dd = dh / daily;
+          if (evs[i].date && evs[i - 1].date) {
+            const ms = new Date(evs[i].date) - new Date(evs[i - 1].date);
+            if (ms > 0) dd = ms / 86400000;
+          }
+          const g = ensure(evs[i].slab);
+          g.hmrs.push(dh);
+          g.days.push(dd);
+        }
+      }
+    });
+
+    const fallbackBm = getMaterialBenchmark(materialCode, fcState.sdFleet, fcState.sdMc);
+    return Object.values(slabBuckets)
+      .sort((a, b) => slabNum(a.slab) - slabNum(b.slab))
+      .map(g => {
+        const obsCount = g.hmrs.length;
+        const avgHmr = obsCount ? g.hmrs.reduce((a, b) => a + b, 0) / obsCount : fallbackBm.avgHmr;
+        const highHmr = obsCount ? Math.max(...g.hmrs) : fallbackBm.highHmr;
+        const lowHmr = obsCount ? Math.min(...g.hmrs) : fallbackBm.lowHmr;
+        const avgDays = obsCount ? g.days.reduce((a, b) => a + b, 0) / obsCount : fallbackBm.avgDays;
+        const highDays = obsCount ? Math.max(...g.days) : fallbackBm.highDays;
+        const lowDays = obsCount ? Math.min(...g.days) : fallbackBm.lowDays;
+        return {
+          slab: g.slab,
+          obsCount,
+          observed: obsCount > 0,
+          avgHmr,
+          highHmr,
+          lowHmr,
+          avgDays,
+          highDays,
+          lowDays,
+          poFreq: g.poFreq,
+          qty: g.qty,
+          spend: g.spend,
+          unitCount: g.mcs.size
+        };
+      });
+  }
+
+  function renderSlabDrawerMatSlabsTab(scopeAllSlabsLines, slabLinesRaw) {
+    // Build selectable material list (prioritizing materials with repeat POs across multiple slabs)
+    const matIndex = {};
+    scopeAllSlabsLines.forEach(r => {
+      const k = r.material;
+      if (!k) return;
+      const sc = r.sub_category || 'Maintenance Consumable';
+      if (fcState.sdSlSubCat !== 'ALL' && sc !== fcState.sdSlSubCat) return;
+      if (fcState.sdSlSearch) {
+        const hay = `${k} ${r.description} ${sc}`.toLowerCase();
+        if (!hay.includes(fcState.sdSlSearch)) return;
+      }
+      if (!matIndex[k]) matIndex[k] = { material: k, desc: r.description || k, subCat: sc, slabs: new Set(), freq: 0, spend: 0, inCurSlab: false };
+      matIndex[k].slabs.add(r.slab);
+      matIndex[k].freq += 1;
+      matIndex[k].spend += Number(r.total_consumption) || 0;
+      if (r.slab === fcState.sdSlab) matIndex[k].inCurSlab = true;
+    });
+
+    const matList = Object.values(matIndex).sort((a, b) =>
+      (b.slabs.size - a.slabs.size) || (b.freq - a.freq) || (b.spend - a.spend)
+    );
+
+    const matSel = document.getElementById('fcSdSlMatSelect');
+    if (matSel) {
+      if (!matList.length) {
+        matSel.innerHTML = `<option value="">No matching materials</option>`;
+      } else {
+        matSel.innerHTML = matList.slice(0, 250).map(m =>
+          `<option value="${esc(m.material)}">${esc(m.material)} — ${esc(m.desc.slice(0, 32))} (${m.slabs.size} slabs • ${m.freq} POs)</option>`
+        ).join('');
+      }
+    }
+
+    if (!fcState.sdSlMaterial || !matIndex[fcState.sdSlMaterial]) {
+      // Pick top multi-slab material that also appears in the active slab
+      const bestDefault = matList.find(m => m.inCurSlab && m.slabs.size >= 2) || matList[0];
+      fcState.sdSlMaterial = bestDefault ? bestDefault.material : null;
+    }
+    if (matSel && fcState.sdSlMaterial) matSel.value = fcState.sdSlMaterial;
+
+    const isHmr = fcState.sdUnit === 'hmr';
+    const uWord = isHmr ? 'HMR' : 'Days';
+    const uShort = isHmr ? 'h' : 'd';
+    const vAvg = r => isHmr ? r.avgHmr : r.avgDays;
+    const vHi = r => isHmr ? r.highHmr : r.highDays;
+    const vLo = r => isHmr ? r.lowHmr : r.lowDays;
+
+    const chipsEl = document.getElementById('fcSdSlChips');
+    const cTitle = document.getElementById('fcSdSlChartTitle');
+    const cSub = document.getElementById('fcSdSlChartSub');
+    const cntBadge = document.getElementById('fcSdSlCountBadge');
+    const tbody = document.getElementById('tbodyFcSdMatSlabTable');
+    const canvas = document.getElementById('chartFcSdMatSlabLife');
+
+    if (!fcState.sdSlMaterial) {
+      if (chipsEl) chipsEl.innerHTML = '';
+      if (tbody) tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--text-muted);">No material selected.</td></tr>`;
+      return;
+    }
+
+    const meta = matIndex[fcState.sdSlMaterial];
+    const slabRows = computeMaterialLifeAcrossSlabs(fcState.sdSlMaterial, scopeAllSlabsLines);
+    const validRows = slabRows.filter(r => vAvg(r) > 0);
+    const obsRows = validRows.filter(r => r.observed);
+    const statPool = obsRows.length ? obsRows : validRows;
+    const overallAvg = statPool.length ? statPool.reduce((s, r) => s + vAvg(r), 0) / statPool.length : 0;
+    const bestSlab = statPool.length ? statPool.reduce((b, r) => vAvg(r) > vAvg(b) ? r : b, statPool[0]) : null;
+    const worstSlab = statPool.length ? statPool.reduce((b, r) => vAvg(r) < vAvg(b) ? r : b, statPool[0]) : null;
+    const totalObs = slabRows.reduce((s, r) => s + r.obsCount, 0);
+
+    if (cTitle) {
+      cTitle.innerHTML = `<i class="fa-solid fa-chart-column" style="color:var(--brand-blue);"></i> ${esc(meta.material)} — ${esc(meta.desc)} <span class="badge badge-neutral" style="margin-left:5px;">${esc(meta.subCat)}</span>`;
+    }
+    if (cSub) {
+      cSub.textContent = `Exact ${uWord} life delivered in each slab across ${fcState.sdMc !== 'ALL' ? `M/C ${fcState.sdMc}` : `${fcState.sdFleet === 'ALL' ? 'All Fleets' : fcState.sdFleet}`} (Amber bar = currently opened ${fcState.sdSlab})`;
+    }
+    if (cntBadge) cntBadge.textContent = `${slabRows.length} Slab${slabRows.length === 1 ? '' : 's'}`;
+
+    const colSp = document.getElementById('fcSdSlColSpread');
+    if (colSp) colSp.textContent = `High / Low (${uWord})`;
+
+    if (chipsEl) {
+      chipsEl.innerHTML = `
+        <span class="ml-mf-stat-chip"><i class="fa-solid fa-trophy" style="color:#059669;"></i> Best Slab: <strong>${bestSlab ? `${esc(bestSlab.slab)} (${fmtNum(Math.round(vAvg(bestSlab)))}${uShort})` : '—'}</strong></span>
+        <span class="ml-mf-stat-chip"><i class="fa-solid fa-gauge" style="color:var(--brand-blue);"></i> Overall Avg: <strong>${fmtNum(Math.round(overallAvg))} ${uWord}</strong></span>
+        <span class="ml-mf-stat-chip"><i class="fa-solid fa-arrow-down" style="color:#dc2626;"></i> Lowest Slab: <strong>${worstSlab ? `${esc(worstSlab.slab)} (${fmtNum(Math.round(vAvg(worstSlab)))}${uShort})` : '—'}</strong></span>
+        <span class="ml-mf-stat-chip"><i class="fa-solid fa-layer-group" style="color:#f59e0b;"></i> Observed Intervals: <strong>n=${totalObs}</strong> across ${slabRows.length} slabs</span>
+      `;
+    }
+
+    if (canvas && window.Chart) {
+      if (fcState.charts.sdMatSlabLife) fcState.charts.sdMatSlabLife.destroy();
+      const labels = slabRows.map(r => r.slab);
+      let datasets = [];
+      if (fcState.sdSlBarMode === 'hl') {
+        datasets = [
+          { label: `Highest in Slab (${uWord})`, data: slabRows.map(r => Math.round(vHi(r))), backgroundColor: 'rgba(16, 185, 129, 0.86)', borderRadius: 4 },
+          { label: `Avg in Slab (${uWord})`, data: slabRows.map(r => Math.round(vAvg(r))), backgroundColor: 'rgba(29, 111, 242, 0.86)', borderRadius: 4 },
+          { label: `Lowest in Slab (${uWord})`, data: slabRows.map(r => Math.round(vLo(r))), backgroundColor: 'rgba(239, 68, 68, 0.84)', borderRadius: 4 }
+        ];
+      } else {
+        datasets = [
+          {
+            label: `Material Avg Life in Slab (${uWord})`,
+            data: slabRows.map(r => Math.round(vAvg(r))),
+            backgroundColor: slabRows.map(r => {
+              if (!r.observed) return 'rgba(148, 163, 184, 0.58)';
+              if (r.slab === fcState.sdSlab) return 'rgba(245, 158, 11, 0.92)';
+              return vAvg(r) >= overallAvg ? 'rgba(16, 185, 129, 0.86)' : 'rgba(29, 111, 242, 0.86)';
+            }),
+            borderRadius: 6,
+            maxBarThickness: 46
+          },
+          {
+            label: `Overall Material Avg (${fmtNum(Math.round(overallAvg))} ${uWord})`,
+            data: slabRows.map(() => Math.round(overallAvg)),
+            type: 'line',
+            borderColor: '#1d6ff2',
+            borderDash: [6, 4],
+            borderWidth: 2,
+            pointRadius: 0
+          }
+        ];
+      }
+
+      fcState.charts.sdMatSlabLife = new Chart(canvas.getContext('2d'), {
+        type: 'bar',
+        data: { labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10, weight: 600 } } },
+            tooltip: {
+              callbacks: {
+                label: ctx => {
+                  const r = slabRows[ctx.dataIndex];
+                  if (fcState.sdSlBarMode === 'avg' && ctx.datasetIndex === 1) {
+                    return `Overall Avg: ${fmtNum(ctx.raw)} ${uWord}`;
+                  }
+                  const tag = r.observed ? `Observed (n=${r.obsCount})` : 'Est. (1st Repl)';
+                  return `${r.slab}: ${Math.round(r.avgDays)} Days (${fmtNum(r.avgHmr, 0)} HMR) • ${tag} • ${r.poFreq} POs (${fmtCur(r.spend)})`;
+                }
+              }
+            }
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { font: { size: 10.5, weight: 700 } } },
+            y: {
+              beginAtZero: true,
+              grid: { color: gridColor() },
+              ticks: { callback: v => `${fmtNum(v)} ${uShort}`, font: { size: 10 } },
+              title: { display: true, text: isHmr ? 'Life Delivered (HMR)' : 'Life Delivered (Days)', font: { size: 10, weight: 700 } }
+            }
+          }
+        }
+      });
+    }
+
+    if (tbody) {
+      tbody.innerHTML = slabRows.map(r => {
+        const isCur = r.slab === fcState.sdSlab;
+        const diffPct = overallAvg > 0 ? ((vAvg(r) - overallAvg) / overallAvg) * 100 : 0;
+        const diffCls = diffPct >= 10 ? 'badge-green' : (diffPct <= -15 ? 'badge-red' : 'badge-neutral');
+        return `
+          <tr class="${isCur ? 'pl-row-selected' : ''}">
+            <td><strong>${esc(r.slab)}</strong>${isCur ? ' <span class="badge pl-act-verify" style="font-size:8.5px;padding:0 4px;">Current</span>' : ''}</td>
+            <td class="num">${r.observed ? `<strong>n=${r.obsCount}</strong>` : '<span style="color:var(--text-muted);font-size:10px;">Est.</span>'}</td>
+            <td class="num"><strong style="color:var(--brand-blue);">${fmtNum(Math.round(r.avgDays))} d</strong></td>
+            <td class="num"><strong>${fmtNum(Math.round(r.avgHmr))} h</strong></td>
+            <td class="num" style="font-size:10px;white-space:nowrap;">
+              <span style="color:#059669;font-weight:700;">${fmtNum(Math.round(vHi(r)))}${uShort}</span> /
+              <span style="color:#dc2626;font-weight:700;">${fmtNum(Math.round(vLo(r)))}${uShort}</span>
+            </td>
+            <td class="num"><span class="badge ${diffCls}" style="font-size:9.5px;padding:1px 5px;">${diffPct >= 0 ? '+' : ''}${diffPct.toFixed(0)}%</span></td>
+            <td class="num" style="white-space:nowrap;"><strong>${r.poFreq} POs</strong><div style="font-size:9.5px;color:var(--text-muted);">${fmtCur(r.spend)}</div></td>
+          </tr>
+        `;
+      }).join('');
     }
   }
 
