@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=9.6" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=9.7" />
   <link rel="stylesheet" href="assets/css/chatbot.css?v=9.1" />
 </head>
 <body>
@@ -1452,7 +1452,7 @@
         <div class="card-head">
           <div>
             <div class="card-title"><i class="fa-solid fa-layer-group" style="color:#10b981;"></i> Material Category-Wise Average Life &amp; Spend Summary</div>
-            <div class="card-subtitle">Click any category row to filter the entire Material Life tab to that category (Filters, GET, Tyres &amp; Wheels, Hydraulics, Hoses, Engine, etc.)</div>
+            <div class="card-subtitle">Click any category row or bar to open the full <strong>Category Deep-Dive Side Panel</strong> with every material, its bar graph, life (Days &amp; HMR), fleet filters &amp; serial-number breakdown</div>
           </div>
           <div class="segmented" id="mlChartLifeModePills">
             <button class="seg-btn active" data-mlcm="avglife">Sort by Avg Life</button>
@@ -1559,11 +1559,207 @@
     </div>
   </div>
 
-  <script src="data/dashboard_data.js?v=9.6"></script>
-  <script src="assets/js/core/app.js?v=9.6"></script>
-  <script src="assets/js/ai/ai_trend_planner.js?v=9.6"></script>
-  <script src="assets/js/ai/material_life_tracker.js?v=9.6"></script>
-  <script src="assets/js/ai/recon_query_engine.js?v=9.6"></script>
-  <script src="assets/js/ai/chatbot.js?v=9.6"></script>
+  <!-- ======================================================================
+       SLIDE-OVER SIDE PANEL: MATERIAL CATEGORY DEEP-DIVE DRAWER
+       ====================================================================== -->
+  <div class="ml-cat-backdrop" id="mlCatDrawerBackdrop"></div>
+  <aside class="ml-cat-drawer" id="mlCatDrawer" aria-hidden="true" role="dialog" aria-label="Material Category Deep-Dive Panel">
+    <div class="ml-cd-header">
+      <div class="ml-cd-title-wrap">
+        <div class="ml-cd-icon"><i class="fa-solid fa-layer-group"></i></div>
+        <div style="min-width:0;">
+          <div class="ml-cd-title" id="mlCdTitle">Category Deep-Dive</div>
+          <div class="ml-cd-sub" id="mlCdSub">Full material-level Avg Life (Days &amp; HMR), Fleet Breakdown &amp; VMI Status</div>
+        </div>
+      </div>
+      <div class="ml-cd-actions">
+        <select id="mlCdCatSwitch" class="pl-select" style="height:31px; font-size:11.5px; max-width:210px;" title="Jump to another Material Category"></select>
+        <div class="segmented" id="mlCdUnitPills" title="Switch all charts and tables inside this panel between Days and Hours (HMR)">
+          <button class="seg-btn active" data-mlcdu="days"><i class="fa-solid fa-calendar-days"></i> Days</button>
+          <button class="seg-btn" data-mlcdu="hmr"><i class="fa-solid fa-clock"></i> Hours (HMR)</button>
+        </div>
+        <button class="btn btn-soft btn-sm" id="btnExportMlCdCsv" type="button" title="Export all filtered materials in this category as CSV" style="height:31px;">
+          <i class="fa-solid fa-file-csv"></i> CSV
+        </button>
+        <button class="ml-cd-close" id="btnCloseMlCd" type="button" title="Close Side Panel (Esc)">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+    </div>
+
+    <div class="ml-cd-body">
+      <!-- 4 Category KPI Cards -->
+      <div class="ml-cd-kpi-grid" id="mlCdKpis"></div>
+
+      <!-- In-Panel Multi-Filter Bar -->
+      <div class="ml-cd-filter-grid">
+        <div>
+          <label for="mlCdFleetFilter">Fleet / Equipment</label>
+          <select id="mlCdFleetFilter" class="pl-select">
+            <option value="ALL">All Fleets</option>
+            <option value="DUMPER">DUMPER Fleet</option>
+            <option value="TRACK DOZER">TRACK DOZER Fleet</option>
+            <option value="WHEEL LOADER">WHEEL LOADER Fleet</option>
+            <option value="WHEEL DOZER">WHEEL DOZER Fleet</option>
+            <option value="GRADER">GRADER Fleet</option>
+            <option value="SPRINKLER">SPRINKLER Fleet</option>
+          </select>
+        </div>
+        <div>
+          <label for="mlCdCohortFilter">Fleet Cohort</label>
+          <select id="mlCdCohortFilter" class="pl-select">
+            <option value="ALL">All (Old + New)</option>
+            <option value="Old Fleet">Old Fleet (13)</option>
+            <option value="New Fleet">New Fleet (8)</option>
+          </select>
+        </div>
+        <div>
+          <label for="mlCdBasisFilter">Life Basis</label>
+          <select id="mlCdBasisFilter" class="pl-select">
+            <option value="ALL" selected>All Materials in Category</option>
+            <option value="REPEAT">Repeat-Verified Only</option>
+            <option value="EXACT">Exact HMR Only</option>
+          </select>
+        </div>
+        <div>
+          <label for="mlCdStatusFilter">Health Status</label>
+          <select id="mlCdStatusFilter" class="pl-select">
+            <option value="ALL">All Statuses</option>
+            <option value="overdue">Overdue</option>
+            <option value="due_30">Due ≤30 Days</option>
+            <option value="due_90">Plan 31–90 Days</option>
+            <option value="healthy">Healthy</option>
+            <option value="dormant">Dormant</option>
+          </select>
+        </div>
+        <div>
+          <label for="mlCdDayBand">Avg Days Filter</label>
+          <select id="mlCdDayBand" class="pl-select">
+            <option value="ALL">All Avg Days</option>
+            <option value="lt60">&lt; 60 Days</option>
+            <option value="60_180">60 – 180 Days</option>
+            <option value="180_365">180 – 365 Days</option>
+            <option value="365_730">1 – 2 Yrs (365–730d)</option>
+            <option value="gt730">&gt; 2 Yrs (&gt;730d)</option>
+          </select>
+        </div>
+        <div>
+          <label>Custom Days Range</label>
+          <div style="display:flex; gap:4px; align-items:center;">
+            <input type="number" id="mlCdMinDays" class="pl-select" style="width:50%; min-width:0;" placeholder="Min d" min="0" />
+            <span style="color:var(--text-muted); font-size:10px;">–</span>
+            <input type="number" id="mlCdMaxDays" class="pl-select" style="width:50%; min-width:0;" placeholder="Max d" min="0" />
+          </div>
+        </div>
+        <div>
+          <label for="mlCdHmrBand">Avg Hours (HMR) Filter</label>
+          <select id="mlCdHmrBand" class="pl-select">
+            <option value="ALL">All Avg HMR</option>
+            <option value="lt500">&lt; 500 HMR</option>
+            <option value="500_1500">500 – 1,500 HMR</option>
+            <option value="1500_3000">1,500 – 3,000 HMR</option>
+            <option value="3000_6000">3,000 – 6,000 HMR</option>
+            <option value="gt6000">&gt; 6,000 HMR</option>
+          </select>
+        </div>
+        <div>
+          <label>Custom HMR Range</label>
+          <div style="display:flex; gap:4px; align-items:center;">
+            <input type="number" id="mlCdMinHmr" class="pl-select" style="width:50%; min-width:0;" placeholder="Min h" min="0" />
+            <span style="color:var(--text-muted); font-size:10px;">–</span>
+            <input type="number" id="mlCdMaxHmr" class="pl-select" style="width:50%; min-width:0;" placeholder="Max h" min="0" />
+          </div>
+        </div>
+        <div>
+          <label for="mlCdSort">Sort Materials By</label>
+          <select id="mlCdSort" class="pl-select">
+            <option value="life_desc">Highest Avg Life</option>
+            <option value="life_asc">Lowest Avg Life</option>
+            <option value="spend_desc">Highest Spend (₹)</option>
+            <option value="units_desc">Most Fleet Units</option>
+            <option value="urgent">Most Urgent / Overdue</option>
+          </select>
+        </div>
+        <div>
+          <label for="mlCdBarLimit">Bars in Graph</label>
+          <select id="mlCdBarLimit" class="pl-select">
+            <option value="12">Top 12 Materials</option>
+            <option value="20" selected>Top 20 Materials</option>
+            <option value="35">Top 35 Materials</option>
+            <option value="999">All Matching</option>
+          </select>
+        </div>
+        <div style="grid-column: span 2;">
+          <label for="mlCdSearch">Search Material / UMC / M/C Sl. No.</label>
+          <div style="display:flex; gap:6px;">
+            <input type="text" id="mlCdSearch" class="pl-select" style="flex:1; min-width:0;" placeholder="Search part code, description, or M/C serial no..." />
+            <button class="btn btn-soft btn-sm" id="btnResetMlCd" type="button" title="Reset Side Panel Filters" style="height:30px; padding:0 10px;">
+              <i class="fa-solid fa-rotate-left"></i> Reset
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bar Graph Card Inside Drawer -->
+      <div class="ml-cd-section">
+        <div class="ml-cd-section-head">
+          <div>
+            <div class="ml-cd-section-title" id="mlCdChartTitle"><i class="fa-solid fa-chart-column" style="color:var(--brand-blue);"></i> Material-Wise Avg Life Bar Graph</div>
+            <div style="font-size:11px; color:var(--text-muted);" id="mlCdChartSub">Click any bar to inspect per-machine serial numbers below</div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <div class="segmented" id="mlCdChartModePills">
+              <button class="seg-btn active" data-mlcdm="materials">Material Bars</button>
+              <button class="seg-btn" data-mlcdm="fleets">Fleet-Wise Bars</button>
+            </div>
+            <div class="segmented" id="mlCdOrientPills">
+              <button class="seg-btn active" data-mlcdo="vertical">Vertical</button>
+              <button class="seg-btn" data-mlcdo="horizontal">Horizontal</button>
+            </div>
+          </div>
+        </div>
+        <div class="ml-cd-chart-wrap">
+          <canvas id="chartMlCdBar"></canvas>
+        </div>
+      </div>
+
+      <!-- Selected Material Serial-Number Strip (Interactive on row/bar click) -->
+      <div class="ml-cd-mc-strip" id="mlCdMcStrip" style="display:none;"></div>
+
+      <!-- Full Materials Table Inside Drawer -->
+      <div class="ml-cd-section">
+        <div class="ml-cd-section-head">
+          <div>
+            <div class="ml-cd-section-title" id="mlCdTableTitle"><i class="fa-solid fa-table-list" style="color:#10b981;"></i> All Materials in Category</div>
+            <div style="font-size:11px; color:var(--text-muted);">Click any material row to inspect its serial-number breakdown right above</div>
+          </div>
+          <span class="badge badge-blue" id="mlCdRowCountBadge">0 Materials</span>
+        </div>
+        <div class="ml-cd-table-wrap">
+          <table class="clean-table pl-compact-table">
+            <thead>
+              <tr>
+                <th>Material (UMC &amp; Desc)</th>
+                <th>Fleets / Units</th>
+                <th class="num" id="mlCdColPrim">Avg Life (Days)</th>
+                <th class="num" id="mlCdColSec">Avg HMR</th>
+                <th class="num">vs. Cat Avg</th>
+                <th>Status / Left</th>
+                <th class="num">VMI &amp; Spend</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyMlCdTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <script src="data/dashboard_data.js?v=9.7"></script>
+  <script src="assets/js/core/app.js?v=9.7"></script>
+  <script src="assets/js/ai/ai_trend_planner.js?v=9.7"></script>
+  <script src="assets/js/ai/material_life_tracker.js?v=9.7"></script>
+  <script src="assets/js/ai/recon_query_engine.js?v=9.7"></script>
+  <script src="assets/js/ai/chatbot.js?v=9.7"></script>
 </body>
 </html>

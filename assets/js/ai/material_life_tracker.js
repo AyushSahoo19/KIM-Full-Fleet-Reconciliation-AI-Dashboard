@@ -49,6 +49,28 @@
     mfLimit: 15,
     mfSearch: '',
     mfLastRows: [],
+    // Slide-Over Category Deep-Dive Side Panel state
+    cdOpen: false,
+    cdCategory: null,
+    cdUnit: 'days',            // 'days' | 'hmr'
+    cdChartMode: 'materials',  // 'materials' | 'fleets'
+    cdOrient: 'vertical',      // 'vertical' | 'horizontal'
+    cdFleet: 'ALL',
+    cdCohort: 'ALL',
+    cdBasis: 'ALL',            // 'ALL' | 'REPEAT' | 'EXACT'
+    cdStatus: 'ALL',
+    cdDayBand: 'ALL',
+    cdMinDays: null,
+    cdMaxDays: null,
+    cdHmrBand: 'ALL',
+    cdMinHmr: null,
+    cdMaxHmr: null,
+    cdSort: 'life_desc',
+    cdBarLimit: 20,
+    cdSearch: '',
+    cdSelectedMat: null,
+    cdLastRows: [],
+    lastAllRaw: [],
     charts: {}
   };
 
@@ -524,6 +546,132 @@
       const a = document.createElement('a');
       a.href = url;
       a.download = `KIM_Material_Avg_Hours_${mlState.mfFleet.replace(/\s+/g, '_')}.csv`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    // ---- Category Deep-Dive Slide-Over Side Panel Controls ----
+    const setCdUnit = (u) => {
+      mlState.cdUnit = u;
+      document.querySelectorAll('#mlCdUnitPills .seg-btn').forEach(b =>
+        b.classList.toggle('active', b.getAttribute('data-mlcdu') === u)
+      );
+    };
+
+    document.getElementById('btnCloseMlCd')?.addEventListener('click', closeCategoryDrawer);
+    document.getElementById('mlCatDrawerBackdrop')?.addEventListener('click', closeCategoryDrawer);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && mlState.cdOpen) closeCategoryDrawer();
+    });
+
+    document.getElementById('mlCdCatSwitch')?.addEventListener('change', (e) => {
+      mlState.cdCategory = e.target.value;
+      mlState.cdSelectedMat = null;
+      renderCategoryDrawer();
+    });
+
+    document.querySelectorAll('#mlCdUnitPills .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        setCdUnit(btn.getAttribute('data-mlcdu'));
+        renderCategoryDrawer();
+      });
+    });
+
+    document.querySelectorAll('#mlCdChartModePills .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        mlState.cdChartMode = btn.getAttribute('data-mlcdm');
+        document.querySelectorAll('#mlCdChartModePills .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+        renderCategoryDrawer();
+      });
+    });
+
+    document.querySelectorAll('#mlCdOrientPills .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        mlState.cdOrient = btn.getAttribute('data-mlcdo');
+        document.querySelectorAll('#mlCdOrientPills .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+        renderCategoryDrawer();
+      });
+    });
+
+    const bindCdSelect = (id, key, autoUnit) => {
+      document.getElementById(id)?.addEventListener('change', (e) => {
+        mlState[key] = key === 'cdBarLimit' ? (Number(e.target.value) || 20) : e.target.value;
+        if (autoUnit && e.target.value !== 'ALL') setCdUnit(autoUnit);
+        renderCategoryDrawer();
+      });
+    };
+    bindCdSelect('mlCdFleetFilter', 'cdFleet');
+    bindCdSelect('mlCdCohortFilter', 'cdCohort');
+    bindCdSelect('mlCdBasisFilter', 'cdBasis');
+    bindCdSelect('mlCdStatusFilter', 'cdStatus');
+    bindCdSelect('mlCdDayBand', 'cdDayBand', 'days');
+    bindCdSelect('mlCdHmrBand', 'cdHmrBand', 'hmr');
+    bindCdSelect('mlCdSort', 'cdSort');
+    bindCdSelect('mlCdBarLimit', 'cdBarLimit');
+
+    const bindCdRange = (id, key, autoUnit) => {
+      document.getElementById(id)?.addEventListener('input', (e) => {
+        const raw = e.target.value.trim();
+        mlState[key] = raw === '' ? null : Number(raw);
+        if (raw !== '' && autoUnit) setCdUnit(autoUnit);
+        renderCategoryDrawer();
+      });
+    };
+    bindCdRange('mlCdMinDays', 'cdMinDays', 'days');
+    bindCdRange('mlCdMaxDays', 'cdMaxDays', 'days');
+    bindCdRange('mlCdMinHmr', 'cdMinHmr', 'hmr');
+    bindCdRange('mlCdMaxHmr', 'cdMaxHmr', 'hmr');
+
+    document.getElementById('mlCdSearch')?.addEventListener('input', (e) => {
+      mlState.cdSearch = e.target.value.trim().toLowerCase();
+      renderCategoryDrawer();
+    });
+
+    document.getElementById('btnResetMlCd')?.addEventListener('click', () => {
+      mlState.cdFleet = 'ALL';
+      mlState.cdCohort = 'ALL';
+      mlState.cdBasis = 'ALL';
+      mlState.cdStatus = 'ALL';
+      mlState.cdDayBand = 'ALL';
+      mlState.cdMinDays = null;
+      mlState.cdMaxDays = null;
+      mlState.cdHmrBand = 'ALL';
+      mlState.cdMinHmr = null;
+      mlState.cdMaxHmr = null;
+      mlState.cdSort = 'life_desc';
+      mlState.cdBarLimit = 20;
+      mlState.cdSearch = '';
+      mlState.cdSelectedMat = null;
+      const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+      ['mlCdFleetFilter', 'mlCdCohortFilter', 'mlCdBasisFilter', 'mlCdStatusFilter', 'mlCdDayBand', 'mlCdHmrBand'].forEach(id => setV(id, 'ALL'));
+      ['mlCdMinDays', 'mlCdMaxDays', 'mlCdMinHmr', 'mlCdMaxHmr', 'mlCdSearch'].forEach(id => setV(id, ''));
+      setV('mlCdSort', 'life_desc');
+      setV('mlCdBarLimit', '20');
+      renderCategoryDrawer();
+    });
+
+    document.getElementById('btnExportMlCdCsv')?.addEventListener('click', () => {
+      const headers = [
+        'Category', 'Material (UMC)', 'Description', 'Life Basis', 'Fleets', 'Active Units',
+        'Avg Life (Days)', 'Min Days', 'Max Days', 'Avg Life (HMR)', 'Min HMR', 'Max HMR',
+        'Observed Intervals', 'Status', 'Min Days Left', 'VMI Avail', 'VMI Action', 'Total Spend (INR)'
+      ];
+      const rows = (mlState.cdLastRows || []).map(r => [
+        mlState.cdCategory, r.material, r.description, r.life_basis, r.fleetsUsed.join(' | '), r.unitCount,
+        r.avgDays.toFixed(1), r.minDays.toFixed(1), r.maxDays.toFixed(1),
+        r.avgHmr.toFixed(1), r.minHmr.toFixed(1), r.maxHmr.toFixed(1),
+        r.intervals, r.status, r.minDaysLeft.toFixed(1),
+        r.vmiAvail === null ? 'UNMAPPED' : r.vmiAvail, r.vmiAction, r.totalSpend.toFixed(2)
+      ]);
+      const csv = [
+        headers.map(h => `"${String(h).replace(/"/g, '""')}"`).join(','),
+        ...rows.map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(','))
+      ].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `KIM_Category_${String(mlState.cdCategory || 'Details').replace(/[^A-Za-z0-9]+/g, '_')}.csv`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
@@ -1134,24 +1282,34 @@
   // ==========================================================================
   // SECTION 2: MATERIAL CATEGORY-WISE AVERAGE LIFE (GRAPH + CLICKABLE TABLE)
   // ==========================================================================
-  function renderCategoryLifeSection(allCatFiltered) {
+  function renderCategoryLifeSection(allCatFiltered, allRawIgnoringCat) {
     const canvas = document.getElementById('chartMlCatAvgLife');
     const tbody = document.getElementById('tbodyMlCatSummary');
     if (!canvas || !tbody) return;
 
     const isHmr = mlState.lifeUnit === 'hmr';
     const catMap = {};
-    allCatFiltered.forEach(r => {
+    const addToCatMap = (r, isFallback) => {
       const c = r.material_category || 'General & Other Spares';
       if (!catMap[c]) {
-        catMap[c] = { cat: c, count: 0, hmrSum: 0, daySum: 0, spend: 0, due30: 0 };
+        catMap[c] = { cat: c, count: 0, hmrSum: 0, daySum: 0, spend: 0, due30: 0, fallbackOnly: isFallback };
       }
       catMap[c].count++;
       catMap[c].hmrSum += Number(r.avg_life_hmr) || 0;
       catMap[c].daySum += Number(r.avg_life_days) || 0;
       catMap[c].spend += Number(r.total_spend) || 0;
       if (r._overallStatus === 'overdue' || r._overallStatus === 'due_30') catMap[c].due30++;
-    });
+    };
+
+    allCatFiltered.forEach(r => addToCatMap(r, false));
+    // Ensure categories with First-Replace-only items (e.g. Tyres, Rims & Wheels) always appear and are clickable!
+    if (Array.isArray(allRawIgnoringCat)) {
+      const present = new Set(Object.keys(catMap));
+      allRawIgnoringCat.forEach(r => {
+        const c = r.material_category || 'General & Other Spares';
+        if (!present.has(c)) addToCatMap(r, true);
+      });
+    }
 
     const catRows = Object.values(catMap).map(g => ({
       cat: g.cat,
@@ -1159,7 +1317,8 @@
       avgHmr: g.count ? g.hmrSum / g.count : 0,
       avgDays: g.count ? g.daySum / g.count : 0,
       spend: g.spend,
-      due30: g.due30
+      due30: g.due30,
+      fallbackOnly: g.fallbackOnly
     }));
 
     if (mlState.catSortMode === 'spend') {
@@ -1185,7 +1344,9 @@
             label: `Category Avg Life (${unitSuffix()})`,
             data: vals,
             backgroundColor: catRows.map(r =>
-              r.cat === mlState.matCategory ? '#1d6ff2' : 'rgba(16, 185, 129, 0.78)'
+              (r.cat === mlState.cdCategory && mlState.cdOpen) || r.cat === mlState.matCategory
+                ? '#1d6ff2'
+                : 'rgba(16, 185, 129, 0.78)'
             ),
             borderRadius: 5
           }]
@@ -1194,13 +1355,18 @@
           responsive: true,
           maintainAspectRatio: false,
           indexAxis: 'y',
+          onClick: (_evt, elements) => {
+            if (!elements || !elements.length) return;
+            const picked = catRows[elements[0].index];
+            if (picked) openCategoryDrawer(picked.cat);
+          },
           plugins: {
             legend: { display: false },
             tooltip: {
               callbacks: {
                 label: (ctx) => {
                   const r = catRows[ctx.dataIndex];
-                  return `${r.cat}: Avg ${Math.round(r.avgDays)} Days (${fmtNum(r.avgHmr, 0)} HMR) • ${r.count} UMCs • ${fmtCur(r.spend)}`;
+                  return `${r.cat}: Avg ${Math.round(r.avgDays)} Days (${fmtNum(r.avgHmr, 0)} HMR) • ${r.count} UMCs • ${fmtCur(r.spend)} (Click to open panel)`;
                 }
               }
             }
@@ -1218,10 +1384,15 @@
     }
 
     tbody.innerHTML = catRows.map(r => {
-      const isSel = r.cat === mlState.matCategory;
+      const isSel = (mlState.cdOpen && r.cat === mlState.cdCategory) || r.cat === mlState.matCategory;
       return `
-        <tr data-ml-cat="${esc(r.cat)}" class="pl-row-clickable ${isSel ? 'pl-row-selected' : ''}">
-          <td><strong>${esc(r.cat)}</strong></td>
+        <tr data-ml-cat="${esc(r.cat)}" class="pl-row-clickable ${isSel ? 'pl-row-selected' : ''}" title="Click to open full ${esc(r.cat)} Deep-Dive Side Panel">
+          <td>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+              <strong>${esc(r.cat)}${r.fallbackOnly ? ' <span class="badge badge-neutral" style="font-size:9px;padding:0 4px;">Est.</span>' : ''}</strong>
+              <i class="fa-solid fa-up-right-from-square" style="font-size:10px;color:var(--brand-blue);opacity:0.75;"></i>
+            </div>
+          </td>
           <td class="num">${fmtNum(r.count)}</td>
           <td class="num">${fmtNum(r.avgHmr, 0)}</td>
           <td class="num" style="font-weight:700; color:var(--brand-blue);">${fmtNum(r.avgDays, 0)} d</td>
@@ -1234,15 +1405,514 @@
     tbody.querySelectorAll('tr[data-ml-cat]').forEach(tr => {
       tr.addEventListener('click', () => {
         const picked = tr.getAttribute('data-ml-cat');
-        mlState.matCategory = mlState.matCategory === picked ? 'ALL' : picked;
-        mlState.materialPick = 'ALL';
-        const sel = document.getElementById('mlMatCategoryFilter');
-        if (sel) sel.value = mlState.matCategory;
-        renderMaterialLife();
+        openCategoryDrawer(picked);
       });
     });
 
     return catAvgMap;
+  }
+
+  // ==========================================================================
+  // SLIDE-OVER SIDE PANEL: MATERIAL CATEGORY DEEP-DIVE DRAWER
+  // ==========================================================================
+  function openCategoryDrawer(categoryName) {
+    if (!categoryName) return;
+    mlState.cdOpen = true;
+    mlState.cdCategory = categoryName;
+    mlState.cdSelectedMat = null;
+    // Default unit matches active Material Life page unit
+    mlState.cdUnit = mlState.lifeUnit === 'hmr' ? 'hmr' : 'days';
+    document.querySelectorAll('#mlCdUnitPills .seg-btn').forEach(b =>
+      b.classList.toggle('active', b.getAttribute('data-mlcdu') === mlState.cdUnit)
+    );
+
+    const drawer = document.getElementById('mlCatDrawer');
+    const backdrop = document.getElementById('mlCatDrawerBackdrop');
+    if (backdrop) backdrop.classList.add('open');
+    if (drawer) {
+      drawer.classList.add('open');
+      drawer.setAttribute('aria-hidden', 'false');
+    }
+    renderCategoryDrawer();
+  }
+
+  function closeCategoryDrawer() {
+    mlState.cdOpen = false;
+    const drawer = document.getElementById('mlCatDrawer');
+    const backdrop = document.getElementById('mlCatDrawerBackdrop');
+    if (backdrop) backdrop.classList.remove('open');
+    if (drawer) {
+      drawer.classList.remove('open');
+      drawer.setAttribute('aria-hidden', 'true');
+    }
+  }
+
+  function matchesCdLifeFilter(stats) {
+    const d = stats.avgDays;
+    const h = stats.avgHmr;
+    if (mlState.cdDayBand === 'lt60' && d >= 60) return false;
+    if (mlState.cdDayBand === '60_180' && (d < 60 || d >= 180)) return false;
+    if (mlState.cdDayBand === '180_365' && (d < 180 || d >= 365)) return false;
+    if (mlState.cdDayBand === '365_730' && (d < 365 || d >= 730)) return false;
+    if (mlState.cdDayBand === 'gt730' && d < 730) return false;
+    if (mlState.cdMinDays !== null && !Number.isNaN(mlState.cdMinDays) && d < mlState.cdMinDays) return false;
+    if (mlState.cdMaxDays !== null && !Number.isNaN(mlState.cdMaxDays) && d > mlState.cdMaxDays) return false;
+
+    if (mlState.cdHmrBand === 'lt500' && h >= 500) return false;
+    if (mlState.cdHmrBand === '500_1500' && (h < 500 || h >= 1500)) return false;
+    if (mlState.cdHmrBand === '1500_3000' && (h < 1500 || h >= 3000)) return false;
+    if (mlState.cdHmrBand === '3000_6000' && (h < 3000 || h >= 6000)) return false;
+    if (mlState.cdHmrBand === 'gt6000' && h < 6000) return false;
+    if (mlState.cdMinHmr !== null && !Number.isNaN(mlState.cdMinHmr) && h < mlState.cdMinHmr) return false;
+    if (mlState.cdMaxHmr !== null && !Number.isNaN(mlState.cdMaxHmr) && h > mlState.cdMaxHmr) return false;
+    return true;
+  }
+
+  function renderCdMcStrip(row) {
+    const strip = document.getElementById('mlCdMcStrip');
+    if (!strip) return;
+    if (!row) {
+      strip.style.display = 'none';
+      return;
+    }
+    const isHmr = mlState.cdUnit === 'hmr';
+    const mcs = row.scopedMachines.slice().sort((a, b) => a.est_days_left - b.est_days_left);
+    strip.style.display = 'block';
+    strip.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div style="font-size:12px;font-weight:700;color:var(--text-primary);">
+          <i class="fa-solid fa-microchip" style="color:var(--brand-blue);"></i>
+          ${esc(row.material)} — ${esc(row.description)}
+          <span class="badge badge-blue" style="margin-left:6px;">${mcs.length} Unit${mcs.length > 1 ? 's' : ''}</span>
+        </div>
+        <button class="btn btn-soft btn-sm" id="btnCloseCdMcStrip" type="button" style="height:24px;padding:0 8px;font-size:10.5px;">Hide Units</button>
+      </div>
+      <div class="ml-cd-mc-pills">
+        ${mcs.map(m => {
+          const stCol = m.status === 'dormant' ? 'var(--text-muted)'
+            : (m.status === 'overdue' ? '#dc2626' : (m.status === 'due_30' ? '#d97706' : '#059669'));
+          const indTxt = m.mc_avg_hmr
+            ? (isHmr ? `${fmtNum(m.mc_avg_hmr, 0)}h (${Math.round(m.mc_avg_days || 0)}d)` : `${Math.round(m.mc_avg_days || 0)}d (${fmtNum(m.mc_avg_hmr, 0)}h)`)
+            : (isHmr ? `~${fmtNum(row.avgHmr, 0)}h Est.` : `~${Math.round(row.avgDays)}d Est.`);
+          const leftTxt = m.status === 'dormant' ? 'Dormant'
+            : (m.est_days_left <= 0 ? `Overdue ${Math.abs(Math.round(m.est_days_left))}d` : `+${Math.round(m.est_days_left)}d left`);
+          return `
+            <div class="ml-cd-mc-chip">
+              <div><strong>${esc(m.mc)}</strong> <span style="color:var(--text-muted);font-size:9.5px;">${esc(m.equipment)}</span></div>
+              <div style="font-weight:700;color:var(--brand-blue);">${indTxt}</div>
+              <div style="font-size:9.5px;color:${stCol};font-weight:700;">${leftTxt} • Last ${fmtNum(m.last_hmr, 0)}h</div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+    document.getElementById('btnCloseCdMcStrip')?.addEventListener('click', () => {
+      mlState.cdSelectedMat = null;
+      strip.style.display = 'none';
+    });
+  }
+
+  function renderCategoryDrawer() {
+    if (!mlState.cdOpen || !mlState.cdCategory) return;
+    const allRaw = mlState.lastAllRaw || computeScopedMaterials(true);
+
+    // Populate Category Switcher dropdown with all 12 categories
+    const swSel = document.getElementById('mlCdCatSwitch');
+    if (swSel) {
+      const catCounts = {};
+      allRaw.forEach(r => {
+        const c = r.material_category || 'General & Other Spares';
+        catCounts[c] = (catCounts[c] || 0) + 1;
+      });
+      swSel.innerHTML = Object.entries(catCounts)
+        .sort((a, b) => b[1] - a[1])
+        .map(([c, n]) => `<option value="${esc(c)}">${esc(c)} (${n})</option>`)
+        .join('');
+      swSel.value = mlState.cdCategory;
+    }
+
+    const fleetOrder = ['DUMPER', 'TRACK DOZER', 'WHEEL LOADER', 'WHEEL DOZER', 'GRADER', 'SPRINKLER'];
+    const isHmr = mlState.cdUnit === 'hmr';
+    const uWord = isHmr ? 'HMR' : 'Days';
+    const uShort = isHmr ? 'h' : 'd';
+    const getVal = (st) => isHmr ? st.avgHmr : st.avgDays;
+
+    const catItemsAll = allRaw.filter(r => (r.material_category || 'General & Other Spares') === mlState.cdCategory);
+    const rows = [];
+
+    catItemsAll.forEach(item => {
+      if (mlState.cdBasis === 'EXACT' && item.life_basis !== 'Exact HMR') return;
+      if (mlState.cdBasis === 'REPEAT' && item.intervals_count < 1) return;
+
+      const scopedMachines = item._machines.filter(m => {
+        if (mlState.cdFleet !== 'ALL' && m.equipment !== mlState.cdFleet) return false;
+        if (mlState.cdCohort !== 'ALL' && m.cohort !== mlState.cdCohort) return false;
+        return true;
+      });
+      if (!scopedMachines.length) return;
+
+      // Recompute status for the drawer's fleet/cohort slice
+      let ov = 0, d30 = 0, d90 = 0, hl = 0, dm = 0;
+      const nonDm = scopedMachines.filter(m => m.status !== 'dormant');
+      const pool = nonDm.length ? nonDm : scopedMachines;
+      let worst = pool[0];
+      scopedMachines.forEach(m => {
+        if (m.status === 'overdue') ov++;
+        else if (m.status === 'due_30') d30++;
+        else if (m.status === 'due_90') d90++;
+        else if (m.status === 'dormant') dm++;
+        else hl++;
+      });
+      pool.forEach(m => { if (m.est_days_left < worst.est_days_left) worst = m; });
+      const status = ov > 0 ? 'overdue' : (d30 > 0 ? 'due_30' : (d90 > 0 ? 'due_90' : (hl > 0 ? 'healthy' : 'dormant')));
+
+      if (mlState.cdStatus !== 'ALL' && status !== mlState.cdStatus) return;
+
+      const stats = computeMachineGroupHmr(scopedMachines, item.avg_life_hmr, item.avg_daily_hrs);
+      if (!stats || !matchesCdLifeFilter(stats)) return;
+
+      if (mlState.cdSearch) {
+        const hay = `${item.material} ${item.description} ${item.sub_category} ${scopedMachines.map(m => `${m.mc} ${m.equipment}`).join(' ')}`.toLowerCase();
+        if (!hay.includes(mlState.cdSearch)) return;
+      }
+
+      const fleetsUsed = fleetOrder.filter(eq => scopedMachines.some(m => m.equipment === eq));
+      rows.push({
+        raw: item,
+        material: item.material,
+        description: item.description,
+        life_basis: item.life_basis,
+        totalSpend: Number(item.total_spend) || 0,
+        vmiAvail: item.vmi_avail,
+        vmiAction: item._vmiAction,
+        status,
+        minDaysLeft: worst.est_days_left,
+        worstMc: worst.mc,
+        fleetsUsed,
+        scopedMachines,
+        ...stats
+      });
+    });
+
+    // Sort
+    const stWeight = { overdue: 0, due_30: 1, due_90: 2, healthy: 3, dormant: 4 };
+    rows.sort((a, b) => {
+      if (mlState.cdSort === 'life_asc') return getVal(a) - getVal(b);
+      if (mlState.cdSort === 'spend_desc') return b.totalSpend - a.totalSpend;
+      if (mlState.cdSort === 'units_desc') return (b.unitCount - a.unitCount) || (getVal(b) - getVal(a));
+      if (mlState.cdSort === 'urgent') return (stWeight[a.status] - stWeight[b.status]) || (a.minDaysLeft - b.minDaysLeft);
+      return getVal(b) - getVal(a);
+    });
+
+    mlState.cdLastRows = rows;
+
+    // Header & KPIs
+    const titleEl = document.getElementById('mlCdTitle');
+    const subEl = document.getElementById('mlCdSub');
+    if (titleEl) titleEl.textContent = `${mlState.cdCategory} — Full Material Deep-Dive`;
+    if (subEl) {
+      const fTag = mlState.cdFleet === 'ALL' ? 'All Fleets' : `${mlState.cdFleet} Fleet`;
+      const cTag = mlState.cdCohort === 'ALL' ? 'Old + New' : mlState.cdCohort;
+      subEl.textContent = `${rows.length} of ${catItemsAll.length} materials shown • Scope: ${fTag} (${cTag}) • Metric: ${isHmr ? 'Hours (HMR)' : 'Days'}`;
+    }
+
+    const vals = rows.map(getVal).filter(v => v > 0).sort((a, b) => a - b);
+    const catAvgVal = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+    const catMedVal = vals.length ? vals[Math.floor(vals.length / 2)] : 0;
+    const catAvgOther = rows.length
+      ? rows.reduce((s, r) => s + (isHmr ? r.avgDays : r.avgHmr), 0) / rows.length
+      : 0;
+    const exactCnt = rows.filter(r => r.life_basis === 'Exact HMR').length;
+    const smrCnt = rows.filter(r => r.life_basis === 'SMR-Derived').length;
+    const firstCnt = rows.length - exactCnt - smrCnt;
+    const urgentCnt = rows.filter(r => r.status === 'overdue' || r.status === 'due_30').length;
+    const catSpend = rows.reduce((s, r) => s + r.totalSpend, 0);
+    const longestR = rows.length ? rows.reduce((b, r) => getVal(r) > getVal(b) ? r : b, rows[0]) : null;
+    const shortestR = rows.length ? rows.reduce((b, r) => getVal(r) < getVal(b) ? r : b, rows[0]) : null;
+
+    const kpiEl = document.getElementById('mlCdKpis');
+    if (kpiEl) {
+      kpiEl.innerHTML = `
+        <div class="ml-cd-kpi">
+          <div class="ml-cd-kpi-lbl">Materials in View</div>
+          <div class="ml-cd-kpi-val">${fmtNum(rows.length)} UMCs</div>
+          <div class="ml-cd-kpi-sub">${exactCnt} Exact • ${smrCnt} SMR • ${firstCnt} 1st-Repl</div>
+        </div>
+        <div class="ml-cd-kpi accent-green">
+          <div class="ml-cd-kpi-lbl">Category Avg / Median</div>
+          <div class="ml-cd-kpi-val">${vals.length ? `${fmtNum(Math.round(catAvgVal))} / ${fmtNum(Math.round(catMedVal))} ${uShort}` : '—'}</div>
+          <div class="ml-cd-kpi-sub">Equiv. Avg ${fmtNum(Math.round(catAvgOther))} ${isHmr ? 'Days' : 'HMR'}</div>
+        </div>
+        <div class="ml-cd-kpi accent-amber">
+          <div class="ml-cd-kpi-lbl">Shortest / Longest</div>
+          <div class="ml-cd-kpi-val">${shortestR && longestR ? `${fmtNum(Math.round(getVal(shortestR)))}${uShort} – ${fmtNum(Math.round(getVal(longestR)))}${uShort}` : '—'}</div>
+          <div class="ml-cd-kpi-sub">${shortestR ? esc(shortestR.material) : '—'} → ${longestR ? esc(longestR.material) : '—'}</div>
+        </div>
+        <div class="ml-cd-kpi accent-red">
+          <div class="ml-cd-kpi-lbl">Overdue / Due ≤30d</div>
+          <div class="ml-cd-kpi-val" style="color:${urgentCnt > 0 ? '#dc2626' : '#059669'};">${fmtNum(urgentCnt)} Parts</div>
+          <div class="ml-cd-kpi-sub">Total Spend: <strong>${fmtCur(catSpend)}</strong></div>
+        </div>
+      `;
+    }
+
+    // Bar Graph Inside Drawer (Material Bars OR Fleet-Wise Bars)
+    const canvas = document.getElementById('chartMlCdBar');
+    const cTitle = document.getElementById('mlCdChartTitle');
+    const cSub = document.getElementById('mlCdChartSub');
+    const isHoriz = mlState.cdOrient === 'horizontal';
+
+    if (canvas && window.Chart) {
+      if (mlState.charts.catDrawerBar) mlState.charts.catDrawerBar.destroy();
+
+      if (mlState.cdChartMode === 'fleets') {
+        const fAgg = {};
+        rows.forEach(r => {
+          r.scopedMachines.forEach(m => {
+            if (!fAgg[m.equipment]) fAgg[m.equipment] = { eq: m.equipment, vals: [], mats: new Set() };
+            const mH = m.mc_avg_hmr || r.avgHmr;
+            const mD = m.mc_avg_days || (m.daily_hrs > 0 ? mH / m.daily_hrs : r.avgDays);
+            fAgg[m.equipment].vals.push(isHmr ? mH : mD);
+            fAgg[m.equipment].mats.add(r.material);
+          });
+        });
+        const fRows = Object.values(fAgg)
+          .map(g => ({
+            eq: g.eq,
+            avg: g.vals.length ? g.vals.reduce((a, b) => a + b, 0) / g.vals.length : 0,
+            matCount: g.mats.size
+          }))
+          .sort((a, b) => b.avg - a.avg);
+
+        if (cTitle) cTitle.innerHTML = `<i class="fa-solid fa-truck-monster" style="color:var(--brand-blue);"></i> ${esc(mlState.cdCategory)} — Fleet-Wise Avg Life (${uWord})`;
+        if (cSub) cSub.textContent = `Average component life across each equipment fleet for ${mlState.cdCategory}`;
+
+        const vScale = {
+          beginAtZero: true,
+          grid: { color: gridColor() },
+          ticks: { callback: v => `${fmtNum(v)} ${uShort}`, font: { size: 10 } },
+          title: { display: true, text: isHmr ? 'Avg Life (HMR)' : 'Avg Life (Days)', font: { size: 10, weight: 700 } }
+        };
+        const cScale = { grid: { display: false }, ticks: { font: { size: 10, weight: 600 } } };
+
+        mlState.charts.catDrawerBar = new Chart(canvas.getContext('2d'), {
+          type: 'bar',
+          data: {
+            labels: fRows.map(f => `${f.eq} (${f.matCount})`),
+            datasets: [
+              {
+                label: `Fleet Avg Life (${uWord})`,
+                data: fRows.map(f => Math.round(f.avg)),
+                backgroundColor: fRows.map(f => (FLEET_PALETTE[f.eq] || { bg: 'rgba(29,111,242,0.85)' }).bg),
+                borderRadius: 6,
+                maxBarThickness: 44
+              },
+              {
+                label: `Category Avg (${fmtNum(Math.round(catAvgVal))} ${uWord})`,
+                data: fRows.map(() => Math.round(catAvgVal)),
+                type: 'line',
+                borderColor: '#f59e0b',
+                borderDash: [6, 4],
+                borderWidth: 2,
+                pointRadius: 0
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            indexAxis: isHoriz ? 'y' : 'x',
+            plugins: {
+              legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10, weight: 600 } } },
+              tooltip: {
+                callbacks: {
+                  label: (ctx) => {
+                    if (ctx.datasetIndex === 1) return `Category Avg: ${fmtNum(ctx.raw)} ${uWord}`;
+                    const f = fRows[ctx.dataIndex];
+                    return `${f.eq}: Avg ${fmtNum(Math.round(f.avg))} ${uWord} across ${f.matCount} UMCs`;
+                  }
+                }
+              }
+            },
+            scales: isHoriz ? { x: vScale, y: cScale } : { x: cScale, y: vScale }
+          }
+        });
+      } else {
+        const chartRows = rows.slice(0, mlState.cdBarLimit);
+        if (cTitle) cTitle.innerHTML = `<i class="fa-solid fa-chart-column" style="color:var(--brand-blue);"></i> ${esc(mlState.cdCategory)} — Material-Wise Avg Life (${uWord})`;
+        if (cSub) cSub.textContent = `Showing ${chartRows.length} of ${rows.length} materials • Click any bar to inspect individual serial numbers below`;
+
+        const labels = chartRows.map(r => {
+          const shortD = r.description.length > 18 ? r.description.slice(0, 17) + '…' : r.description;
+          return isHoriz ? `${r.material} • ${shortD}` : shortD;
+        });
+
+        const vScale = {
+          beginAtZero: true,
+          grid: { color: gridColor() },
+          ticks: { callback: v => `${fmtNum(v)} ${uShort}`, font: { size: 10 } },
+          title: { display: true, text: isHmr ? 'Average Life (HMR)' : 'Average Life (Days)', font: { size: 10, weight: 700 } }
+        };
+        const cScale = {
+          grid: { display: false },
+          ticks: {
+            font: { size: isHoriz ? 9.5 : 9, weight: 600 },
+            autoSkip: chartRows.length > 30,
+            maxRotation: isHoriz ? 0 : 42,
+            minRotation: isHoriz ? 0 : 22
+          }
+        };
+
+        mlState.charts.catDrawerBar = new Chart(canvas.getContext('2d'), {
+          type: 'bar',
+          data: {
+            labels,
+            datasets: [
+              {
+                label: `Material Avg Life (${uWord})`,
+                data: chartRows.map(r => Math.round(getVal(r))),
+                backgroundColor: chartRows.map(r => {
+                  if (r.material === mlState.cdSelectedMat) return 'rgba(245, 158, 11, 0.94)';
+                  return getVal(r) >= catAvgVal ? 'rgba(16, 185, 129, 0.84)' : 'rgba(29, 111, 242, 0.84)';
+                }),
+                borderRadius: 5,
+                maxBarThickness: 32
+              },
+              {
+                label: `Category Avg (${fmtNum(Math.round(catAvgVal))} ${uWord})`,
+                data: chartRows.map(() => Math.round(catAvgVal)),
+                type: 'line',
+                borderColor: '#f59e0b',
+                borderDash: [6, 4],
+                borderWidth: 2,
+                pointRadius: 0
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            indexAxis: isHoriz ? 'y' : 'x',
+            onClick: (_evt, elements) => {
+              if (!elements || !elements.length) return;
+              const picked = chartRows[elements[0].index];
+              if (!picked) return;
+              mlState.cdSelectedMat = picked.material;
+              renderCdMcStrip(picked);
+              document.querySelectorAll('#tbodyMlCdTable tr').forEach(tr =>
+                tr.classList.toggle('pl-row-selected', tr.getAttribute('data-cd-mat') === picked.material)
+              );
+            },
+            plugins: {
+              legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10, weight: 600 } } },
+              tooltip: {
+                callbacks: {
+                  title: (items) => {
+                    const r = chartRows[items[0].dataIndex];
+                    return r ? `${r.material} — ${r.description}` : '';
+                  },
+                  label: (ctx) => {
+                    if (ctx.datasetIndex === 1) return `Category Avg: ${fmtNum(ctx.raw)} ${uWord}`;
+                    const r = chartRows[ctx.dataIndex];
+                    return isHmr
+                      ? `${fmtNum(r.avgHmr, 0)} HMR (${Math.round(r.avgDays)} Days) • ${r.unitCount} unit${r.unitCount > 1 ? 's' : ''} • ${fmtCur(r.totalSpend)}`
+                      : `${Math.round(r.avgDays)} Days (${fmtNum(r.avgHmr, 0)} HMR) • ${r.unitCount} unit${r.unitCount > 1 ? 's' : ''} • ${fmtCur(r.totalSpend)}`;
+                  }
+                }
+              }
+            },
+            scales: isHoriz ? { x: vScale, y: cScale } : { x: cScale, y: vScale }
+          }
+        });
+      }
+    }
+
+    // Full Materials Table Inside Drawer
+    const colPrim = document.getElementById('mlCdColPrim');
+    const colSec = document.getElementById('mlCdColSec');
+    const badgeEl = document.getElementById('mlCdRowCountBadge');
+    const tTitleEl = document.getElementById('mlCdTableTitle');
+    const tbody = document.getElementById('tbodyMlCdTable');
+    if (colPrim) colPrim.textContent = isHmr ? 'Avg HMR' : 'Avg Days';
+    if (colSec) colSec.textContent = isHmr ? 'Avg Days' : 'Avg HMR';
+    if (badgeEl) badgeEl.textContent = `${rows.length} Material${rows.length === 1 ? '' : 's'}`;
+    if (tTitleEl) tTitleEl.innerHTML = `<i class="fa-solid fa-table-list" style="color:#10b981;"></i> All Materials in ${esc(mlState.cdCategory)}`;
+
+    if (tbody) {
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--text-muted);">No materials in this category match the active side-panel filters. Click Reset to view all materials.</td></tr>`;
+      } else {
+        tbody.innerHTML = rows.map(r => {
+          const isSel = r.material === mlState.cdSelectedMat;
+          const basisCls = r.life_basis === 'Exact HMR' ? 'badge-green'
+            : (r.life_basis === 'SMR-Derived' ? 'badge-blue' : 'badge-neutral');
+          const diffPct = catAvgVal > 0 ? ((getVal(r) - catAvgVal) / catAvgVal) * 100 : 0;
+          const diffCls = diffPct >= 10 ? 'badge-green' : (diffPct <= -15 ? 'badge-red' : 'badge-neutral');
+          const stBadge = r.status === 'dormant' ? 'badge-neutral'
+            : (r.status === 'overdue' ? 'pl-act-order'
+              : (r.status === 'due_30' ? 'pl-act-verify' : (r.status === 'due_90' ? 'badge-blue' : 'pl-act-stock')));
+          const stLbl = r.status === 'dormant' ? 'DORMANT'
+            : (r.status === 'overdue' ? `OVD ${Math.abs(Math.round(r.minDaysLeft))}d`
+              : (r.status === 'due_30' ? `DUE ${Math.round(r.minDaysLeft)}d`
+                : (r.status === 'due_90' ? `PLAN ${Math.round(r.minDaysLeft)}d` : `+${Math.round(r.minDaysLeft)}d`)));
+
+          const primTxt = isHmr ? `${fmtNum(r.avgHmr, 0)} h` : `${fmtNum(Math.round(r.avgDays), 0)} d`;
+          const primRange = isHmr
+            ? (r.minHmr !== r.maxHmr ? `${fmtNum(r.minHmr, 0)}–${fmtNum(r.maxHmr, 0)}h` : (r.observed ? `n=${r.intervals}` : '1st Repl.'))
+            : (Math.round(r.minDays) !== Math.round(r.maxDays) ? `${fmtNum(Math.round(r.minDays), 0)}–${fmtNum(Math.round(r.maxDays), 0)}d` : (r.observed ? `n=${r.intervals}` : '1st Repl.'));
+          const secTxt = isHmr ? `${fmtNum(Math.round(r.avgDays), 0)} d` : `${fmtNum(r.avgHmr, 0)} h`;
+
+          const fleetTags = r.fleetsUsed.slice(0, 3).map(eq => {
+            const p = FLEET_PALETTE[eq] || { bg: '#64748b', short: eq.slice(0, 3) };
+            return `<span style="display:inline-block;font-size:9px;padding:1px 4px;border-radius:4px;background:${p.bg};color:#fff;font-weight:700;margin:1px 2px 0 0;">${p.short}</span>`;
+          }).join('');
+
+          const vmiTxt = r.vmiAvail === null ? 'Unmap' : fmtNum(r.vmiAvail);
+          return `
+            <tr data-cd-mat="${esc(r.material)}" class="pl-row-clickable ${isSel ? 'pl-row-selected' : ''}">
+              <td>
+                <strong style="font-size:11px;">${esc(r.material)}</strong>
+                <div style="max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10.5px;color:var(--text-secondary);" title="${esc(r.description)}">${esc(r.description)}</div>
+                <span class="badge ${basisCls}" style="font-size:9px;padding:0 5px;margin-top:2px;">${esc(r.life_basis)}</span>
+              </td>
+              <td>
+                <div>${fleetTags}</div>
+                <div style="font-size:9.5px;color:var(--text-muted);margin-top:1px;">${r.unitCount} unit${r.unitCount > 1 ? 's' : ''}</div>
+              </td>
+              <td class="num" style="white-space:nowrap;">
+                <strong style="font-size:12px;color:var(--brand-blue);">${primTxt}</strong>
+                <div style="font-size:9.5px;color:var(--text-muted);">${primRange}</div>
+              </td>
+              <td class="num" style="white-space:nowrap;font-weight:600;">${secTxt}</td>
+              <td class="num"><span class="badge ${diffCls}" style="font-size:9.5px;padding:1px 5px;">${diffPct >= 0 ? '+' : ''}${diffPct.toFixed(0)}%</span></td>
+              <td style="white-space:nowrap;">
+                <span class="badge ${stBadge}" style="font-size:9.5px;padding:1px 6px;">${stLbl}</span>
+                <div style="font-size:9.5px;color:var(--text-muted);">${esc(r.worstMc)}</div>
+              </td>
+              <td class="num" style="white-space:nowrap;">
+                <strong>${fmtCur(r.totalSpend)}</strong>
+                <div style="font-size:9.5px;color:var(--text-muted);">VMI: ${vmiTxt}</div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+        tbody.querySelectorAll('tr[data-cd-mat]').forEach(tr => {
+          tr.addEventListener('click', () => {
+            const mat = tr.getAttribute('data-cd-mat');
+            mlState.cdSelectedMat = mat;
+            tbody.querySelectorAll('tr').forEach(x => x.classList.remove('pl-row-selected'));
+            tr.classList.add('pl-row-selected');
+            const found = rows.find(x => x.material === mat);
+            if (found) renderCdMcStrip(found);
+          });
+        });
+      }
+    }
+
+    // Keep serial-number strip synced if a material is selected
+    const selRow = rows.find(r => r.material === mlState.cdSelectedMat) || null;
+    renderCdMcStrip(selRow);
   }
 
   // ==========================================================================
@@ -1482,9 +2152,11 @@
     }
 
     // 5. Render Equipment-Wise, Category-Wise & Featured Material-Wise Fleet Avg Hours sections
+    mlState.lastAllRaw = allRawIgnoringCat;
     renderEquipmentLifeSection(searchFiltered);
-    const catAvgMap = renderCategoryLifeSection(allIgnoringCat);
+    const catAvgMap = renderCategoryLifeSection(allIgnoringCat, allRawIgnoringCat);
     renderMaterialFleetHoursSection(allRawIgnoringCat, catAvgMap);
+    if (mlState.cdOpen) renderCategoryDrawer();
 
     // 6. Status Pills & Watchlist Table
     const setPill = (k, lbl) => {
