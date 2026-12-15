@@ -80,6 +80,12 @@ body.dark-mode {
   padding: 0;
 }
 
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
 body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   background-color: var(--bg-canvas);
@@ -399,6 +405,7 @@ body {
 /* ==================== CONTENT COLUMN & ATTACHED TOP-MIDDLE EQUIPMENT BAR ==================== */
 .content-column {
   min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
 }
@@ -690,15 +697,17 @@ body.dark-mode .filter-sidebar {
 .workspace {
   min-width: 0;
   width: 100%;
-  max-width: 1460px;
+  max-width: 100%;
   margin: 0 auto;
-  padding: 18px 24px 32px;
+  padding: 16px 20px 32px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
 }
 
 .unit-compare-section {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -962,7 +971,9 @@ body.dark-mode .equip-pill-btn.active {
 .view-panel {
   display: none;
   flex-direction: column;
-  gap: 22px;
+  gap: 20px;
+  min-width: 0;
+  max-width: 100%;
   animation: fadeInView 0.22s ease;
 }
 
@@ -1037,18 +1048,25 @@ body.dark-mode .equip-pill-btn.active {
   border: 1px solid var(--border-light);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-card);
-  padding: 22px 24px;
+  padding: 20px 20px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .card-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
   flex-wrap: wrap;
+  min-width: 0;
+}
+
+.card-head > div {
+  min-width: 0;
 }
 
 .card-title {
@@ -1064,29 +1082,57 @@ body.dark-mode .equip-pill-btn.active {
   margin-top: 2px;
 }
 
-/* ==================== GRID LAYOUTS ==================== */
+/* ==================== GRID LAYOUTS (STRICT ZERO-OVERFLOW) ==================== */
 .grid-4 {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 18px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .grid-3-bento {
   display: grid;
-  grid-template-columns: 310px 300px 1fr;
-  gap: 18px;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 0.85fr) minmax(0, 1.45fr);
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .grid-2 {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 20px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .grid-2-weighted {
   display: grid;
-  grid-template-columns: 1.25fr 0.75fr;
-  gap: 20px;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.grid-4 > *,
+.grid-3-bento > *,
+.grid-2 > *,
+.grid-2-weighted > *,
+.pl-kpi-grid > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chart-box,
+.chart-box-tall,
+.table-box {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.table-box {
+  overflow-x: auto;
 }
 
 /* ==================== ROW 1: BSINX 4 KPI CARDS ==================== */
@@ -1095,7 +1141,8 @@ body.dark-mode .equip-pill-btn.active {
   border: 1px solid var(--border-light);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-card);
-  padding: 20px 22px;
+  padding: 16px 16px;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1314,9 +1361,15 @@ body.dark-mode .equip-pill-btn.active {
   color: #ffffff;
   box-shadow: var(--shadow-blue);
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 32px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
   position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.blue-banner > * {
+  min-width: 0;
 }
 
 .blue-banner::after {
@@ -1518,7 +1571,13 @@ body.dark-mode .equip-pill-btn.active {
   box-shadow: var(--shadow-card);
   overflow: hidden;
   display: grid;
-  grid-template-columns: 310px 1fr;
+  grid-template-columns: 280px minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.split-report-card > * {
+  min-width: 0;
 }
 
 .split-blue-panel {
@@ -1603,8 +1662,13 @@ body.dark-mode .equip-pill-btn.active {
 
 .tree-cols {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
+  min-width: 0;
+}
+
+.tree-cols > * {
+  min-width: 0;
 }
 
 .tree-col-head {
@@ -1683,9 +1747,15 @@ body.dark-mode .equip-pill-btn.active {
 /* ==================== FORECAST CALCULATOR ==================== */
 .forecast-layout {
   display: grid;
-  grid-template-columns: 360px 1fr;
-  gap: 20px;
+  grid-template-columns: 330px minmax(0, 1fr);
+  gap: 18px;
   align-items: start;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.forecast-layout > * {
+  min-width: 0;
 }
 
 .forecast-form {
@@ -1831,8 +1901,10 @@ body.dark-mode .equip-pill-btn.active {
 
 .pl-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .pl-kpi-card {
