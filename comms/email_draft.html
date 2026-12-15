@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Copy-Ready Email — Tata Steel KIM CAP Reconciliation Dashboard</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 24px;
+      background: #f1f5f9;
+      font-family: 'Segoe UI', Arial, sans-serif;
+      color: #0f172a;
+    }
+    .toolbar {
+      max-width: 720px;
+      margin: 0 auto 16px;
+      background: #0b1120;
+      color: #ffffff;
+      padding: 12px 18px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.16);
+    }
+    .toolbar-info {
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .toolbar-info small {
+      display: block;
+      color: #94a3b8;
+      font-size: 11.5px;
+    }
+    .copy-btn {
+      background: #2563eb;
+      color: #ffffff;
+      border: none;
+      padding: 9px 16px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .copy-btn:hover { background: #1d4ed8; }
+    .copy-btn.copied { background: #059669; }
+    .subject-bar {
+      max-width: 720px;
+      margin: 0 auto 14px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .subject-bar button {
+      background: #e2e8f0;
+      border: none;
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .email-frame {
+      max-width: 720px;
+      margin: 0 auto;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 28px 32px;
+      box-shadow: 0 2px 12px rgba(15, 23, 42, 0.06);
+    }
+  </style>
+</head>
+<body>
+
+  <div class="toolbar">
+    <div class="toolbar-info">
+      <strong>Ready-to-Paste Email (Outlook &amp; Gmail Compatible Tables)</strong>
+      <small>Click the button below, then press Ctrl+V directly inside Outlook or Gmail compose.</small>
+    </div>
+    <button class="copy-btn" id="btnCopyEmail" onclick="copyRichEmail()">Copy Formatted Email</button>
+  </div>
+
+  <div class="subject-bar">
+    <div><strong>Subject:</strong> <span id="emailSubject">Live &amp; Ready: Tata Steel KIM Fleet CAP Reconciliation &amp; AI Planning Dashboard</span></div>
+    <button onclick="copySubject()">Copy Subject</button>
+  </div>
+
+  <!-- ==================== PASTEABLE EMAIL BODY ==================== -->
+  <div class="email-frame" id="emailBody">
+    <div style="font-family: Calibri, 'Segoe UI', Arial, sans-serif; font-size: 14px; line-height: 1.55; color: #1e293b;">
+
+      <p style="margin: 0 0 12px 0;">Dear Sir / Team,</p>
+
+      <p style="margin: 0 0 14px 0;">
+        The <strong>Tata Steel KIM Full-Fleet CAP Reconciliation &amp; AI Analytics Dashboard</strong> is now ready and live online.
+        It consolidates all <strong>13 Komatsu fleet units</strong> (Oct 2015 – Oct 2026) into one fast, interactive platform reconciled with
+        <strong>zero variance</strong> against the October '26 summary.
+      </p>
+
+      <!-- Live Links Callout Box -->
+      <table width="100%" cellpadding="12" cellspacing="0" border="0" style="border-collapse: collapse; background-color: #eff6ff; border-left: 4px solid #1d4ed8; margin: 0 0 18px 0;">
+        <tr>
+          <td style="font-family: Calibri, 'Segoe UI', Arial, sans-serif; font-size: 13.5px; color: #0f172a;">
+            <strong style="color: #1e3a8a;">Live Dashboard Access:</strong><br />
+            &#8226; <strong>Main Dashboard &amp; AI Trend Planner:</strong>
+            <a href="https://kim-reconciliation-ai-dashboard.vercel.app/" style="color: #1d4ed8; text-decoration: underline;">https://kim-reconciliation-ai-dashboard.vercel.app/</a><br />
+            &#8226; <strong>Enterprise Analytics Suite (SLA, Audit, VMI Risk, FX &amp; Forecast):</strong>
+            <a href="https://kim-reconciliation-ai-dashboard.vercel.app/enterprise.html" style="color: #1d4ed8; text-decoration: underline;">https://kim-reconciliation-ai-dashboard.vercel.app/enterprise.html</a>
+          </td>
+        </tr>
+      </table>
+
+      <!-- Table 1: Fleet Snapshot -->
+      <p style="margin: 0 0 8px 0; font-size: 15px; font-weight: bold; color: #0f172a;">1. Fleet Snapshot at a Glance</p>
+      <table width="100%" cellpadding="8" cellspacing="0" border="1" style="border-collapse: collapse; border-color: #cbd5e1; margin: 0 0 18px 0; font-family: Calibri, 'Segoe UI', Arial, sans-serif; font-size: 13px;">
+        <thead>
+          <tr style="background-color: #0f172a; color: #ffffff;">
+            <th align="left" style="padding: 8px 10px; border: 1px solid #0f172a;">Metric</th>
+            <th align="right" style="padding: 8px 10px; border: 1px solid #0f172a;">Verified Total</th>
+            <th align="left" style="padding: 8px 10px; border: 1px solid #0f172a;">Key Highlight</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr style="background-color: #ffffff;">
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;"><strong>Fleet Covered</strong></td>
+            <td align="right" style="padding: 7px 10px; border: 1px solid #cbd5e1;"><strong>13 Units (6 Types)</strong></td>
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;">1,579 monthly SMR logs &amp; 6,320 spares PO lines</td>
+          </tr>
+          <tr style="background-color: #f8fafc;">
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;"><strong>Allocated CAP Fund</strong></td>
+            <td align="right" style="padding: 7px 10px; border: 1px solid #cbd5e1; color: #047857;"><strong>&#8377;514.97M</strong> (&#8377;51.50 Cr)</td>
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;">Exact contractual slab rates &times; USD parity</td>
+          </tr>
+          <tr style="background-color: #ffffff;">
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;"><strong>FMC CAP Spend</strong></td>
+            <td align="right" style="padding: 7px 10px; border: 1px solid #cbd5e1; color: #1d4ed8;"><strong>&#8377;555.49M</strong> (&#8377;55.55 Cr)</td>
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;">107.9% overall CAP utilization</td>
+          </tr>
+          <tr style="background-color: #f8fafc;">
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;"><strong>Non-Cap &amp; GET Spend</strong></td>
+            <td align="right" style="padding: 7px 10px; border: 1px solid #cbd5e1;"><strong>&#8377;72.70M</strong> &amp; <strong>&#8377;99.43M</strong></td>
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;">Total all-category spend: <strong>&#8377;727.62M</strong></td>
+          </tr>
+          <tr style="background-color: #fef2f2;">
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;"><strong>Net CAP Balance</strong></td>
+            <td align="right" style="padding: 7px 10px; border: 1px solid #cbd5e1; color: #b91c1c;"><strong>-&#8377;40.52M</strong></td>
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;">5 Surplus units (+&#8377;27.76M) vs. 8 Overrun units (-&#8377;68.28M)</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <!-- Table 2: Modules Ready -->
+      <p style="margin: 0 0 8px 0; font-size: 15px; font-weight: bold; color: #0f172a;">2. Ready Modules &amp; What They Provide</p>
+      <table width="100%" cellpadding="8" cellspacing="0" border="1" style="border-collapse: collapse; border-color: #cbd5e1; margin: 0 0 18px 0; font-family: Calibri, 'Segoe UI', Arial, sans-serif; font-size: 13px;">
+        <thead>
+          <tr style="background-color: #1e3a8a; color: #ffffff;">
+            <th align="left" width="32%" style="padding: 8px 10px; border: 1px solid #1e3a8a;">Module</th>
+            <th align="left" style="padding: 8px 10px; border: 1px solid #1e3a8a;">What It Does (In Simple Terms)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr style="background-color: #ffffff;">
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;"><strong>Full-Fleet Reconciliation</strong></td>
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;">Compare CAP Fund vs. FMC, Non-Cap, and GET spend by Equipment Type, M/C Serial Number, Year, and HMR Slab, with side-by-side machine comparisons and 1-click CSV export.</td>
+          </tr>
+          <tr style="background-color: #f8fafc;">
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;"><strong>AI Trend &amp; Next-Slab Planner</strong></td>
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;">Shows machines approaching their next slab, predicts next-slab budget &amp; spare parts (UMC list), checks live <strong>VMI stock availability</strong>, and flags what to <strong>Order Now</strong> vs. <strong>Keep in Stock</strong>.</td>
+          </tr>
+          <tr style="background-color: #ffffff;">
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;"><strong>KIM AI Copilot (Live Chat)</strong></td>
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;">Built-in ChatGPT-style assistant that answers any question on fleet costs, slabs, or spares in seconds with live charts, KPI cards, and tables &mdash; with zero guesswork.</td>
+          </tr>
+          <tr style="background-color: #f8fafc;">
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;"><strong>SLA &amp; Outlier Audit</strong><br /><span style="font-size: 11.5px; color: #64748b;">(Enterprise Suite)</span></td>
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;">Calculates <strong>L&amp;T contractor overrun exposure</strong> (&#8377;68.28M per-machine vs. &#8377;40.52M pooled) and isolates <strong>&#8377;3.06M</strong> in non-fleet / outlier invoices into an exportable Audit Pack.</td>
+          </tr>
+          <tr style="background-color: #ffffff;">
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;"><strong>VMI Heatmap &amp; USD Slider</strong><br /><span style="font-size: 11.5px; color: #64748b;">(Enterprise Suite)</span></td>
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;">Pinpoints stockout hotspots (<strong>66.5%</strong> of VMI deficits sit in <strong>SLAB 4 &amp; SLAB 7</strong>) and lets you slide the <strong>USD/INR rate</strong> to see instant budget impact vs. the &#8377;42 contractual base.</td>
+          </tr>
+          <tr style="background-color: #f8fafc;">
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;"><strong>Monte Carlo CAP Forecast</strong><br /><span style="font-size: 11.5px; color: #64748b;">(Enterprise Suite)</span></td>
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1;">Runs 1,000 simulations per machine to predict future CAP overrun dates, risk probabilities, and recommended contingency buffers.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <!-- Highlights Box -->
+      <table width="100%" cellpadding="12" cellspacing="0" border="0" style="border-collapse: collapse; background-color: #f0fdf4; border-left: 4px solid #059669; margin: 0 0 16px 0;">
+        <tr>
+          <td style="font-family: Calibri, 'Segoe UI', Arial, sans-serif; font-size: 13px; color: #0f172a;">
+            <strong style="color: #065f46;">What Makes It Unique:</strong><br />
+            &#8226; <strong>Zero-Variance Accuracy:</strong> Matched paisa-to-paisa with official contractual slab steps (5,000 / 3,500 / 3,000 HMR) and rate schedules.<br />
+            &#8226; <strong>Smart Peer-Based Planning:</strong> Uses real spare history from sister units (<code>N10706</code> &amp; <code>N10712</code>) to plan upcoming SLAB 9 needs for <strong>N10710</strong> (86 hrs left) and <strong>N10711</strong> (235 hrs left).<br />
+            &#8226; <strong>Fast &amp; Ready Anywhere:</strong> Instant browser access with Light/Dark mode, Millions (M) / &#8377; Cr-Lakhs toggle, and 1-click CSV exports.
+          </td>
+        </tr>
+      </table>
+
+      <p style="margin: 0 0 14px 0;">Please explore the live dashboard using the links above. Happy to walk you through it anytime.</p>
+
+      <p style="margin: 0;">
+        Best regards,<br />
+        <strong>[Your Name]</strong><br />
+        <span style="color: #475569; font-size: 12.5px;">OMQ &mdash; KIM Equipment Maintenance | Tata Steel</span>
+      </p>
+
+    </div>
+  </div>
+
+  <script>
+    async function copyRichEmail() {
+      const el = document.getElementById('emailBody');
+      const btn = document.getElementById('btnCopyEmail');
+      try {
+        const htmlBlob = new Blob([el.innerHTML], { type: 'text/html' });
+        const textBlob = new Blob([el.innerText], { type: 'text/plain' });
+        await navigator.clipboard.write([
+          new ClipboardItem({ 'text/html': htmlBlob, 'text/plain': textBlob })
+        ]);
+      } catch (err) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        document.execCommand('copy');
+        sel.removeAllRanges();
+      }
+      btn.textContent = 'Copied! Now press Ctrl+V in Email';
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.textContent = 'Copy Formatted Email';
+        btn.classList.remove('copied');
+      }, 3000);
+    }
+
+    async function copySubject() {
+      const text = document.getElementById('emailSubject').innerText;
+      await navigator.clipboard.writeText(text);
+    }
+  </script>
+</body>
+</html>

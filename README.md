@@ -1,55 +1,92 @@
-# Tata Steel KIM — Full-Fleet CAP Reconciliation Dashboard & AI Copilot
+# Tata Steel KIM — Full-Fleet CAP Reconciliation & AI Analytics Dashboard
+
+Executive heavy-mining fleet CAP reconciliation, predictive next-slab spare planning, real-time Gemini AI Copilot, and isolated Enterprise Analytics Suite for **Tata Steel KIM (Khondbond Iron Mine — OMQ Raw Material Division)**.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-An executive web analytics platform and real-time **KIM AI Copilot** built for **Tata Steel KIM (Khondbond Iron Mine — OMQ Raw Material Division)** to reconcile **Allocated CAP Value (Fund)** vs. **FMC Cap Consumption, NON-Cap Consumption, and GET Spend** across the complete **13-unit Komatsu mining fleet** (Oct 2015 – Oct 2026, `YEAR 1`–`YEAR 12`).
+### Live Production URLs
+- **Main Reconciliation Dashboard & AI Trend Planner:** https://kim-reconciliation-ai-dashboard.vercel.app/
+- **Enterprise Analytics Suite (Phases 1–3):** https://kim-reconciliation-ai-dashboard.vercel.app/enterprise.html
 
-## Fleet Coverage (13 Units • 6 Equipment Types)
+---
 
-| Equipment Type | Model | M/C Sl. No. (Machine No.) | Contractual HMR Slab |
-|---|---|---|---|
-| **Dumper (4)** | `HD785-7` | `N10706` (`O-2K027`), `N10710` (`O-2K028`), `N10711` (`O-2K029`), `N10712` (`O-2K030`) | 5,000 HMR (`SLAB 1`–`SLAB 9`) |
-| **Track Dozer (3)** | `D275A-5R` | `45086` (`T-2K003`), `45087` (`T-2K004`), `45088` (`T-2K005`) | 3,000 HMR (`SLAB 1`–`SLAB 8`) |
-| **Wheel Loader (2)** | `WA900-3E0` | `60242` (`WL-2K003`), `60243` (`WL-2K004`) | 5,000 HMR (`SLAB 1`–`SLAB 4`) |
-| **Wheel Dozer (1)** | `WD600-3` | `50407` (`WD-2K001`) | 3,500 HMR (`SLAB 1`–`SLAB 5`) |
-| **Motor Grader (1)** | `GD825A-2` | `12974` (`G-2K003`) | 3,000 HMR (`SLAB 1`–`SLAB 3`) |
-| **Water Sprinkler (2)** | `HD465-7E0` | `N10285` (`WS T2K01`), `N10286` (`WS-2K02`) | 3,000 HMR (`SLAB 1`–`SLAB 3`) |
+## Executive Data Coverage (Oct 2015 – Oct 2026)
 
-## Key Features
+Reconciled to **0.00 paisa variance** against `Summary upto October'26`:
 
-- **Real-Time KIM AI Copilot (ChatGPT-Grade Visual Assistant)**:
-  - Grounded in all 1,579 monthly SMR logs and 6,320 spares invoice lines via a `<5ms` deterministic local query engine (`recon_query_engine.js`) paired with real-time Gemini SSE streaming (`/api/chat`).
-  - Renders structured executive UI widgets inside chat replies: **KPI metric strips**, **inline interactive Chart.js bar/line/doughnut charts**, **comparison tables**, **root-cause alert callouts**, **follow-up chips**, and **1-click Dashboard Action Buttons** that filter or navigate the live dashboard.
-  - Supports docked drawer + expanded full ChatGPT modal, saved conversation history, Light/Dark modes, and an instant offline analytical fallback.
-- **Docked Compact Filter Rail + Sticky Top Equipment Bar**:
-  - One-click top equipment pills (`All Fleet`, `Dumper`, `Track Dozer`, `Wheel Loader`, `Wheel Dozer`, `Grader`, `Sprinkler`) + bidirectional `Equipment Type ↔ Model ↔ M/C Sl. No. / Machine No.` cascading filters (`Operating Year`, `HMR Slab`, `Spend Category`, `Org Filters`).
-- **M/C Serial Number Comparison & Slab Trends**:
-  - Side-by-side serial number bar comparisons (`CAP vs FMC`, `Net Balance`, `Run Hrs & Util %`), multi-unit slab progression trend lines (`FMC`, `CAP Value`, `Variance`, `Total Spend`), and dynamic `Unit Summary` / `Slab FMC Matrix` / `Slab CAP Fund Matrix`.
-- **Full 5-Tab Executive Workspace**:
-  - `Overview`, `Slab & Year Analysis`, `Decomposition Trees`, `Fleet & VMI Ledger` (13-unit benchmark + 6,320-line VMI ledger + legacy Slab 5 dumper view), and `CAP Forecast` (contractual rate presets for all 13 units).
+| Metric | Verified Total | Scope |
+|---|---:|---|
+| **Fleet Units** | **13 Units (6 Types)** | 4 Dumpers (`HD785-7`), 3 Track Dozers (`D275A-5R`), 2 Wheel Loaders (`WA900-3E0`), 1 Wheel Dozer (`WD600-3`), 1 Grader (`GD825A-2`), 2 Water Sprinklers (`HD465-7E0`) |
+| **Allocated CAP Fund** | **₹514.97M** (`₹51.50 Cr`) | `1,579` monthly SMR logs (`Run Hrs × Contractual Cost/Hr × USD Parity`) |
+| **FMC CAP Consumption** | **₹555.49M** (`₹55.55 Cr`) | `107.9%` utilization across contractual HMR slabs (`5k / 3.5k / 3k`) |
+| **Non-Cap & GET Spend** | **₹72.70M** & **₹99.43M** | `6,320` spares PO lines (Total all-category spend: **₹727.62M**) |
+| **Net CAP Balance** | **-₹40.52M** | 5 Surplus units (`+₹27.76M`) vs. 8 Overrun units (`-₹68.28M`) |
 
-## Running Locally
+---
 
-1. Copy `.env.example` to `.env` and add your free [Google AI Studio Gemini API Key](https://aistudio.google.com/apikey):
-   ```env
-   GEMINI_API_KEY=your_gemini_api_key_here
-   GEMINI_MODEL=gemini-3.5-flash-lite
+## Core Modules
+
+1. **Core CAP Reconciliation Workspace (`index.html`)**
+   - Bidirectional cascading filters (`Equipment Type ↔ Model ↔ M/C Sl. No. ↔ Machine No.`), docked left filter sidebar, centered segmented top equipment quick-filter bar, serial-number-wise comparison & slab trends, Decomposition Trees, Fleet & VMI Ledger, CAP Forecast, and 1-click CSV export.
+2. **AI Trend Analysis & Next-Slab Spare Planner (`AI Trend Planner` Tab)**
+   - 13-unit slab readiness & crossing ETA countdown, 3-tier next-slab CAP/FMC/Non-Cap/GET predictor using official 10-slab contractual rates + peer benchmarks, predicted UMC BOM verified against live VMI stock (`ORDER NOW` / `VERIFY & PRE-BOOK` / `KEEP IN STOCK` + PO-ready CSV), multi-unit yearly & slab+forecast trend charts, and live Gemini AI Strategic Briefs.
+3. **KIM AI Copilot (`Ask KIM AI`)**
+   - Real-time Gemini SSE streaming assistant backed by a `<5ms` local deterministic grounding engine (`assets/js/ai/recon_query_engine.js`). Renders interactive KPI grids, Chart.js charts, tables, callouts, and 1-click dashboard filter buttons directly in chat, with full offline fallback.
+4. **Isolated Enterprise Analytics Suite (`enterprise.html`)**
+   - **Phase 1:** Automated SLA Penalty & Contractor Variance Tracker (`Per-Machine` vs. `Fleet-Pooled` vs. `Slab-Wise`) + Non-FMC & GET Outlier Audit Drilldown.
+   - **Phase 2:** Equipment × Slab VMI Stock Deficit Heatmap (`567` deficits cleanly separated from `2,614` unmapped lines) + Multi-Currency USD Parity Sensitivity Slider (`₹42` base).
+   - **Phase 3:** 1,000-Trial Monte Carlo CAP Burn & Overrun Date Simulator (P10/P50/P90 fan curves, terminal histograms, VaR 90% contingency buffers, and 13-unit fleet risk matrix).
+
+---
+
+## Data & Execution Architecture
+
+```mermaid
+flowchart LR
+    RAW["data/raw/<br/>Master Excel (.xlsx)"] -->|"python scripts/build_reconciliation_data.py"| PROC["data/processed/<br/>Modified Dashboard.xlsx"]
+    RAW -->|"python scripts/build_reconciliation_data.py"| JS["data/dashboard_data.js<br/>(window.RECON_DATA)"]
+    JS --> CORE["index.html<br/>Core + AI Trend Planner"]
+    JS --> ENT["enterprise.html<br/>Enterprise Suite (Phases 1–3)"]
+    JS --> ENG["recon_query_engine.js<br/>(<5ms Local Grounding)"]
+    ENG -->|"POST /api/chat"| API["api/chat.js (Vercel)<br/>or scripts/server.py (Local)"]
+    API -->|"SSE Stream"| BOT["KIM AI Copilot &<br/>Strategic Planner Brief"]
+```
+
+---
+
+## Quick Start (Local Development)
+
+1. **Configure API Key** (for live Gemini streaming; offline visual fallback works without a key):
+   ```powershell
+   Copy-Item .env.example .env
+   # Set GEMINI_API_KEY=... and GEMINI_MODEL=gemini-3.5-flash-lite in .env
    ```
-2. Start the local dashboard + AI streaming server:
-   ```bash
-   python server.py 8090
+2. **Start Local Server:**
+   ```powershell
+   python scripts/server.py 8090
    ```
-3. Open [http://localhost:8090/index.html](http://localhost:8090/index.html).
+3. **Open in Browser:**
+   - Main Dashboard: `http://localhost:8090/`
+   - Enterprise Suite: `http://localhost:8090/enterprise.html`
+   - Stakeholder Email Template: `http://localhost:8090/comms/email_draft.html`
 
-## Deploying to Vercel
+## Updating Dashboard Data (Monthly Refresh)
 
-1. Import this repository in [Vercel](https://vercel.com).
-2. Add Environment Variables under **Project Settings → Environment Variables**:
-   - `GEMINI_API_KEY` (required for live AI streaming)
-   - `GEMINI_MODEL` (`gemini-3.5-flash-lite`)
-   - `GROQ_API_KEY` (optional free failover)
-3. Deploy — Vercel serves all static dashboard assets on global CDN and runs `api/chat.js` + `api/health.js` as Fluid Compute streaming functions.
+1. Update the master Excel file in `data/raw/Final Fund Vs Invoicing -Komatsu Old fleet- KIM_31.10.2026_LT.xlsx`.
+2. Close `data/processed/Modified Dashboard.xlsx` if open in Excel, then run:
+   ```powershell
+   python scripts/build_reconciliation_data.py
+   ```
+3. Commit and push `data/dashboard_data.js` (and updated Excel files if desired) to `main` — Vercel automatically deploys the updated dashboard in ~10 seconds.
 
-## License
+---
 
-Released under the [MIT License](LICENSE) — Copyright (c) 2026 Ayush Kumar Sahoo.
+## Documentation Index
+
+| Document | Purpose |
+|---|---|
+| **[AGENTS.md](AGENTS.md)** | Master context, verified invariants, folder map & guardrails for coding agents |
+| **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | System architecture, script load order, global JS bridges & AI widget protocol |
+| **[docs/DATA_PIPELINE.md](docs/DATA_PIPELINE.md)** | Excel → Python ETL → `dashboard_data.js` workflow, JSON schema & contractual rate tables |
+| **[docs/MODULE_GUIDE.md](docs/MODULE_GUIDE.md)** | File-by-file module guide, DOM IDs, state keys & where to edit what |
+| **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** | Local server, GitHub workflow, Vercel Fluid Compute deployment & security checks |

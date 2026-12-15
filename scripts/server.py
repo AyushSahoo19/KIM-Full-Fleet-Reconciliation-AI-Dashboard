@@ -3,7 +3,7 @@ Local Development Server for Tata Steel KIM CAP Reconciliation Dashboard + KIM A
 Serves all static dashboard files AND proxies POST /api/chat with real-time SSE streaming
 using GEMINI_API_KEY (and optional GROQ_API_KEY) loaded securely from local .env.
 
-Run: python server.py [port]   (default port: 8090)
+Run: python scripts/server.py [port]   (default port: 8090)
 """
 import http.server
 import socketserver
@@ -14,7 +14,7 @@ import json
 import os
 import sys
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def load_dotenv():
     env = dict(os.environ)
