@@ -1191,57 +1191,191 @@
     <div class="view-panel" id="view-material-life" data-view-panel="material-life">
       <div class="section-heading">
         <div>
-          <div class="section-eyebrow"><i class="fa-solid fa-heart-pulse"></i> Component Lifecycle Intelligence • HMR → Life in Days • VMI Optimization</div>
+          <div class="section-eyebrow"><i class="fa-solid fa-heart-pulse"></i> Component Lifecycle Intelligence • Category, Equipment &amp; Serial-Number Life • VMI Planning</div>
           <h2 class="section-title">Material Life Tracking &amp; VMI Replacement Planner</h2>
-          <p class="section-desc">Track empirical spare-part life in HMR and Calendar Days across all 21 Old &amp; New Fleet units using exact recorded HMR + SMR-interpolated intervals, monitor elapsed life per machine, and drive proactive VMI ordering.</p>
+          <p class="section-desc">Monitor individual &amp; average component life (Days &amp; HMR) across all 12 material categories, compare equipment-wise &amp; serial-number-wise lifespans (Dumpers, Dozers, Loaders, Tyres/Rims, Filters, GET), and plan VMI reorders.</p>
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <div class="segmented" id="mlLifeUnitPills" title="Switch all Material Life graphs and filters between Calendar Days and HMR">
+            <button class="seg-btn active" data-mlunit="days">Life in Days</button>
+            <button class="seg-btn" data-mlunit="hmr">Life in HMR</button>
+          </div>
           <button class="btn btn-primary btn-sm" id="btnExportMaterialLifeCsv" type="button">
             <i class="fa-solid fa-file-csv"></i> Export Life &amp; VMI Plan CSV
           </button>
         </div>
       </div>
 
-      <!-- 4 Material Life KPIs -->
-      <div class="pl-kpi-grid" id="mlKpiGrid"></div>
-
-      <!-- Dual Executive Charts: Spare Sub-Category & Shortest/High-Impact Life -->
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <div class="card-title"><i class="fa-solid fa-layer-group" style="color:var(--brand-blue);"></i> Spare Sub-Category Spend &amp; Volume</div>
-              <div class="card-subtitle">Maintenance Consumable vs. Non OEM Spare vs. Operational Impact vs. GET</div>
+      <!-- Dedicated Material & Avg Life Filter Bar -->
+      <div class="card" style="padding:14px 16px;">
+        <div class="pl-controls-grid" style="margin-bottom:0;">
+          <div class="pl-ctrl">
+            <label for="mlMatCategoryFilter">Material Category (12 Types)</label>
+            <select id="mlMatCategoryFilter" class="pl-select">
+              <option value="ALL">All Material Categories</option>
+            </select>
+          </div>
+          <div class="pl-ctrl">
+            <label for="mlMaterialSelect">Specific Material / Product</label>
+            <select id="mlMaterialSelect" class="pl-select">
+              <option value="ALL">All Matching Materials</option>
+            </select>
+          </div>
+          <div class="pl-ctrl">
+            <label for="mlLifeBandFilter">Avg Life Band Filter</label>
+            <select id="mlLifeBandFilter" class="pl-select">
+              <option value="ALL">All Lifespans</option>
+              <option value="lt90">Ultra-Short (&lt;90 Days / &lt;800 HMR)</option>
+              <option value="90_180">Short (90–180 Days / 800–1.8k HMR)</option>
+              <option value="180_365">Medium (180–365 Days / 1.8k–3.5k HMR)</option>
+              <option value="365_730">Long (1–2 Years / 3.5k–7k HMR)</option>
+              <option value="gt730">Heavy / Major (&gt;2 Years / &gt;7k HMR)</option>
+            </select>
+          </div>
+          <div class="pl-ctrl">
+            <label>Avg Life Range (<span id="mlRangeUnitLbl">Days</span>)</label>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <input type="number" id="mlMinLife" class="pl-select" style="width:50%; min-width:0;" placeholder="Min" min="0" />
+              <span style="color:var(--text-muted); font-size:11px;">–</span>
+              <input type="number" id="mlMaxLife" class="pl-select" style="width:50%; min-width:0;" placeholder="Max" min="0" />
             </div>
           </div>
-          <div class="chart-box-tall">
-            <canvas id="chartMlSubcatSpend"></canvas>
+          <div class="pl-ctrl">
+            <label for="mlBasisFilter">Life Verification Basis</label>
+            <select id="mlBasisFilter" class="pl-select">
+              <option value="REPEAT" selected>Repeat-Verified (Exact + SMR)</option>
+              <option value="EXACT">Exact Recorded HMR Only</option>
+              <option value="ALL">All Tracked UMCs (Incl. First-Replace)</option>
+            </select>
           </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <div class="card-title"><i class="fa-solid fa-stopwatch-20" style="color:#10b981;"></i> Component Life Benchmark (Days)</div>
-              <div class="card-subtitle">Repeat-verified materials (Green = Exact Recorded HMR, Blue = SMR-Derived)</div>
+          <div class="pl-ctrl">
+            <label for="mlSearchInput">Search Material / M/C</label>
+            <div style="display:flex; gap:6px;">
+              <input type="text" id="mlSearchInput" class="pl-select" style="flex:1; min-width:0;" placeholder="e.g. Cartridge, Tyre, Tooth, N11266..." />
+              <button class="btn btn-soft btn-sm" id="btnResetMlFilters" type="button" title="Reset Material Life Filters" style="height:34px; padding:0 9px;">
+                <i class="fa-solid fa-rotate-left"></i>
+              </button>
             </div>
-            <div class="segmented" id="mlChartLifeModePills">
-              <button class="seg-btn active" data-mlcm="shortest">Shortest Life</button>
-              <button class="seg-btn" data-mlcm="spend">Highest Spend</button>
-            </div>
-          </div>
-          <div class="chart-box-tall">
-            <canvas id="chartMlTopShortLife"></canvas>
           </div>
         </div>
       </div>
 
-      <!-- Material Life Watchlist & VMI Reorder Table -->
+      <!-- 4 Material Life KPIs -->
+      <div class="pl-kpi-grid" id="mlKpiGrid"></div>
+
+      <!-- SECTION 1: Equipment-Wise & Fleet-Wise Average Life Analyzer (Graph + Table) -->
       <div class="card">
         <div class="card-head">
           <div>
-            <div class="card-title"><i class="fa-solid fa-list-check" style="color:#f59e0b;"></i> Material Life Watchlist &amp; Life-Based VMI Reorder Plan</div>
-            <div class="card-subtitle">Life (Days) = Avg Life (HMR) ÷ Trailing Daily Utilization (Hrs/Day) • Click any material row to inspect machine-by-machine remaining life below</div>
+            <div class="card-title" id="mlEquipSectionTitle"><i class="fa-solid fa-truck-monster" style="color:var(--brand-blue);"></i> Equipment-Wise &amp; Serial-Number Average Life Analysis</div>
+            <div class="card-subtitle" id="mlEquipSectionSub">Compare average component / tyre / consumable life across Equipment Fleets, Dumpers, Dozers, and Loaders vs. Fleet Average</div>
+          </div>
+          <div class="segmented" id="mlEquipViewPills">
+            <button class="seg-btn active" data-mleqv="fleet">Fleet-Wise (Equipment)</button>
+            <button class="seg-btn" data-mleqv="DUMPER">Dumper-Wise</button>
+            <button class="seg-btn" data-mleqv="TRACK DOZER">Dozer-Wise</button>
+            <button class="seg-btn" data-mleqv="WHEEL LOADER">Loader-Wise</button>
+            <button class="seg-btn" data-mleqv="units">All 20 Units</button>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="chart-box-tall">
+            <canvas id="chartMlEquipAvgLife"></canvas>
+          </div>
+          <div class="table-box" style="max-height:315px; overflow:auto;">
+            <table class="clean-table pl-compact-table">
+              <thead>
+                <tr>
+                  <th>Equipment / M/C Sl. No.</th>
+                  <th class="num">Tracked Parts</th>
+                  <th class="num">Avg Life (HMR)</th>
+                  <th class="num">Avg Life (Days)</th>
+                  <th class="num">Hrs/Day</th>
+                  <th class="num">Due ≤30d</th>
+                  <th>vs. Fleet Avg</th>
+                </tr>
+              </thead>
+              <tbody id="tbodyMlEquipLife"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- SECTION 2: Material Category-Wise Average Life Breakdown (Graph + Summary Table) -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title"><i class="fa-solid fa-layer-group" style="color:#10b981;"></i> Material Category-Wise Average Life &amp; Spend Summary</div>
+            <div class="card-subtitle">Click any category row to filter the entire Material Life tab to that category (Filters, GET, Tyres &amp; Wheels, Hydraulics, Hoses, Engine, etc.)</div>
+          </div>
+          <div class="segmented" id="mlChartLifeModePills">
+            <button class="seg-btn active" data-mlcm="avglife">Sort by Avg Life</button>
+            <button class="seg-btn" data-mlcm="spend">Sort by Spend</button>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="chart-box-tall">
+            <canvas id="chartMlCatAvgLife"></canvas>
+          </div>
+          <div class="table-box" style="max-height:315px; overflow:auto;">
+            <table class="clean-table pl-compact-table">
+              <thead>
+                <tr>
+                  <th>Material Category</th>
+                  <th class="num">UMCs</th>
+                  <th class="num">Avg Life (HMR)</th>
+                  <th class="num">Avg Life (Days)</th>
+                  <th class="num">Total Spend</th>
+                  <th class="num">Due ≤30d</th>
+                </tr>
+              </thead>
+              <tbody id="tbodyMlCatSummary"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- SECTION 3: Individual Material Life Graph by Serial Number / Equipment -->
+      <div class="card" id="mlDrilldownCard">
+        <div class="card-head">
+          <div>
+            <div class="card-title" id="mlDrillTitle"><i class="fa-solid fa-chart-column" style="color:var(--brand-blue);"></i> Individual Material Life by Serial Number / Equipment</div>
+            <div class="card-subtitle" id="mlDrillSub">Select any material from the dropdown above or table below to compare individual serial-number life vs. Fleet &amp; Category Average</div>
+          </div>
+          <div class="segmented" id="mlDrillChartModePills">
+            <button class="seg-btn active" data-mldm="life">Individual Life vs. Avg</button>
+            <button class="seg-btn" data-mldm="elapsed">Elapsed Life % (Due Watch)</button>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="chart-box-tall">
+            <canvas id="chartMlMachineLife"></canvas>
+          </div>
+          <div class="table-box" style="max-height:315px; overflow:auto;">
+            <table class="clean-table pl-compact-table">
+              <thead>
+                <tr>
+                  <th>M/C Sl. No.</th>
+                  <th>Equipment</th>
+                  <th class="num">Ind. Life (Days / HMR)</th>
+                  <th class="num">vs. Avg</th>
+                  <th class="num">Last Repl.</th>
+                  <th class="num">Days Left</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="tbodyMlMachineDetail"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- SECTION 4: Material Life Watchlist & VMI Reorder Table -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title"><i class="fa-solid fa-list-check" style="color:#f59e0b;"></i> Individual Material Life Watchlist &amp; VMI Reorder Plan</div>
+            <div class="card-subtitle">Compares each material's Individual Avg Life vs. its Category Average • Click any row to load its Serial-Number Life Graph above</div>
           </div>
           <div class="segmented" id="mlStatusPills">
             <button class="seg-btn active" data-mlst="ALL">All</button>
@@ -1249,26 +1383,19 @@
             <button class="seg-btn" data-mlst="due_30">Due ≤30d</button>
             <button class="seg-btn" data-mlst="due_90">Plan 31–90d</button>
             <button class="seg-btn" data-mlst="healthy">Healthy</button>
+            <button class="seg-btn" data-mlst="dormant">Dormant</button>
           </div>
         </div>
 
-        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
-          <input type="text" id="mlSearchInput" class="pl-select" style="flex:1; min-width:240px; max-width:380px;" placeholder="Search UMC, product description, sub-category, or M/C..." />
-          <select id="mlBasisFilter" class="pl-select" style="min-width:230px;">
-            <option value="REPEAT" selected>Repeat-Verified Life (Exact + SMR)</option>
-            <option value="EXACT">Exact Recorded HMR Only</option>
-            <option value="ALL">All Tracked UMCs (Incl. First-Replace Est.)</option>
-          </select>
-        </div>
-
-        <div class="table-box" style="max-height:370px; overflow:auto;">
+        <div class="table-box" style="max-height:380px; overflow:auto;">
           <table class="clean-table pl-compact-table">
             <thead>
               <tr>
                 <th>UMC / Life Basis</th>
-                <th>Product Description / Sub-Cat</th>
-                <th class="num">Avg Life (HMR)</th>
-                <th class="num">Avg Life (Days)</th>
+                <th>Product Description / Category</th>
+                <th class="num">Ind. Avg HMR</th>
+                <th class="num">Ind. Avg Days</th>
+                <th>vs. Cat Avg</th>
                 <th>Worst Unit Elapsed</th>
                 <th>Min Days Left</th>
                 <th class="num">VMI Avail.</th>
@@ -1280,48 +1407,17 @@
           </table>
         </div>
       </div>
-
-      <!-- Machine-by-Machine Material Life Comparison Drilldown -->
-      <div class="card" id="mlDrilldownCard">
-        <div class="card-head">
-          <div>
-            <div class="card-title" id="mlDrillTitle"><i class="fa-solid fa-microscope" style="color:var(--brand-blue);"></i> Machine-Wise Component Life Drilldown</div>
-            <div class="card-subtitle" id="mlDrillSub">Select any material row above to compare elapsed life, last replacement HMR, and remaining days across active machines</div>
-          </div>
-        </div>
-        <div class="grid-2">
-          <div class="chart-box-tall">
-            <canvas id="chartMlMachineLife"></canvas>
-          </div>
-          <div class="table-box" style="max-height:310px; overflow:auto;">
-            <table class="clean-table pl-compact-table">
-              <thead>
-                <tr>
-                  <th>M/C Sl. No.</th>
-                  <th>Equipment</th>
-                  <th class="num">Curr. SMR</th>
-                  <th class="num">Last Repl. HMR</th>
-                  <th class="num">Elapsed</th>
-                  <th class="num">Days Left</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody id="tbodyMlMachineDetail"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
     </div>
 
     </main>
     </div>
   </div>
 
-  <script src="data/dashboard_data.js?v=9.1"></script>
-  <script src="assets/js/core/app.js?v=9.1"></script>
-  <script src="assets/js/ai/ai_trend_planner.js?v=9.1"></script>
-  <script src="assets/js/ai/material_life_tracker.js?v=9.1"></script>
-  <script src="assets/js/ai/recon_query_engine.js?v=9.1"></script>
-  <script src="assets/js/ai/chatbot.js?v=9.1"></script>
+  <script src="data/dashboard_data.js?v=9.3"></script>
+  <script src="assets/js/core/app.js?v=9.3"></script>
+  <script src="assets/js/ai/ai_trend_planner.js?v=9.3"></script>
+  <script src="assets/js/ai/material_life_tracker.js?v=9.3"></script>
+  <script src="assets/js/ai/recon_query_engine.js?v=9.3"></script>
+  <script src="assets/js/ai/chatbot.js?v=9.3"></script>
 </body>
 </html>

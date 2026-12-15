@@ -150,6 +150,33 @@ def map_remarks_to_category(rem):
     return s or 'NON-Cap Consumption'
 
 
+def classify_material_category(desc, category=''):
+    d = str(desc or '').upper()
+    if re.search(r'\b(TYRE|TIRE|RIM|WHEEL|TPMS)\b', d):
+        return 'Tyres, Rims & Wheels'
+    if re.search(r'\b(FILTER|CARTRIDGE|ELEMENT|STRAINER|BREATHER|AIR CLEANER|SEPARATOR|500 HRS|1000 HRS|2000 HRS|4000 HRS)\b', d):
+        return 'Filters & Service Kits'
+    if category == 'GET' or re.search(r'\b(TOOTH|TEETH|ADAPTER|CUTTING EDGE|END BIT|BLADE|RIPPER|SHOE|TRACK|LINK ASSY|ROLLER|IDLER|SPROCKET|BUCKET|SHROUD|WEAR PLATE|LINER|EDP)\b', d):
+        return 'GET, Undercarriage & Wear'
+    if re.search(r'\b(O-RING|ORING|SEAL|GASKET|HOSE|PIPE|TUBE|CLAMP|PACKING|DUST SEAL|WIPER)\b', d):
+        return 'Hoses, Seals & O-Rings'
+    if re.search(r'\b(HYDRAULIC|PUMP|CYLINDER|VALVE|STEERING|ACCUMULATOR|MOTOR ASSY|SERVO|SPOOL|MANIFOLD|ACTUATOR)\b', d):
+        return 'Hydraulics & Steering'
+    if re.search(r'\b(ENGINE|TURBO|INJECTOR|RADIATOR|COOLER|FAN|WATER PUMP|BELT|PISTON|HEAD|CRANK|CAMSHAFT|MUFFLER|EXHAUST|AFTERCOOLER|CORE|THERMOSTAT)\b', d):
+        return 'Engine & Cooling'
+    if re.search(r'\b(TRANSMISSION|TRNS|TORQUE|CONVERTER|FINAL DRIVE|FD ASSY|FDR|AXLE|DIFFERENTIAL|DRIVE SHAFT|SPIDER|YOKE|CLUTCH|GEAR|BRAKE|RETARDER|SUSPENSION)\b', d):
+        return 'Powertrain, Brakes & Suspension'
+    if re.search(r'\b(SENSOR|SWITCH|HARNESS|WIRING|ALTERNATOR|STARTER|BATTERY|LAMP|LIGHT|RELAY|CONTROLLER|MONITOR|FUSE|RESISTOR|SOLENOID|HORN|GAUGE|PROXIMITY|AUDIO|CAMERA)\b', d):
+        return 'Electrical & Sensors'
+    if re.search(r'\b(BEARING|BUSHING|BUSH|PIN|BOLT|NUT|WASHER|SCREW|STUD|RING|SNAP RING|SHIM|SPRING|LOCK|CLIP|BAND|BRACKET|SPACER|COLLAR|PLATE|JOINT)\b', d):
+        return 'Bearings, Pins & Fasteners'
+    if re.search(r'\b(COOLANT|OIL|GREASE|FLUID|LUBRICANT|REFRIGERANT|GAS)\b', d):
+        return 'Coolant & Fluids'
+    if re.search(r'\b(CAB|GLASS|MIRROR|SEAT|DOOR|WINDOW|AIR CON|COMPRESSOR|CONDENSER|EVAPORATOR|GUARD|FENDER|LADDER|FRAME|CHASSIS|BODY|DUMP)\b', d):
+        return 'Cab, AC & Structural'
+    return 'General & Other Spares'
+
+
 # ==================== 1. READ EXISTING MODIFIED DASHBOARD (VMI LOOKUP & SLAB 5) ====================
 mat_avail_lookup = {}
 slab5_all_dumper_js = []
@@ -457,6 +484,7 @@ def extract_spares(wb, sheet_name, cohort):
             'spare_category': spare_cat_raw,
             'sub_category': sub_cat_raw,
             'sub_category_source': 'Recorded' if sub_cat_raw else '',
+            'material_category': classify_material_category(desc, category),
             'recorded_hmr': round(rec_hmr, 1) if rec_hmr is not None else None,
             'effective_hmr': eff_hmr,
             'hmr_source': hmr_src,
@@ -652,7 +680,10 @@ for mat, lines in mat_lines.items():
             'last_date': events[-1]['date'],
             'src': events[-1]['src'],
             'events_count': len(events),
+            'mc_intervals': len(mc_deltas),
             'mc_avg_hmr': round(sum(mc_deltas) / len(mc_deltas), 1) if mc_deltas else None,
+            'mc_min_hmr': round(min(mc_deltas), 1) if mc_deltas else None,
+            'mc_max_hmr': round(max(mc_deltas), 1) if mc_deltas else None,
         }
 
     # Determine authoritative material life (prefer Exact HMR when >=2 exact intervals exist)
@@ -699,6 +730,7 @@ for mat, lines in mat_lines.items():
     due30_cnt = 0
     due90_cnt = 0
     healthy_cnt = 0
+    dormant_cnt = 0
 
     for mc in sorted(active_mcs_for_mat, key=lambda m: fleet_rank.get(m, 999)):
         info = per_mc_last_event[mc]
@@ -708,8 +740,12 @@ for mat, lines in mat_lines.items():
         rem_hmr = avg_life_hmr - elapsed_hmr
         elapsed_pct = round((elapsed_hmr / avg_life_hmr) * 100.0, 1)
         est_days_left = round(rem_hmr / m_daily, 1)
+        mc_avg_days = round(info['mc_avg_hmr'] / m_daily, 1) if info['mc_avg_hmr'] else None
 
-        if est_days_left <= 0:
+        if est_days_left < -365 and elapsed_pct > 250:
+            st = 'dormant'
+            dormant_cnt += 1
+        elif est_days_left <= 0:
             st = 'overdue'
             overdue_cnt += 1
         elif est_days_left <= 30:
@@ -732,7 +768,11 @@ for mat, lines in mat_lines.items():
             'last_hmr': round(info['last_hmr'], 1),
             'last_date': info['last_date'],
             'events_count': info['events_count'],
+            'mc_intervals': info['mc_intervals'],
             'mc_avg_hmr': info['mc_avg_hmr'],
+            'mc_avg_days': mc_avg_days,
+            'mc_min_hmr': info['mc_min_hmr'],
+            'mc_max_hmr': info['mc_max_hmr'],
             'daily_hrs': m_daily,
             'elapsed_hmr': round(elapsed_hmr, 1),
             'remaining_hmr': round(rem_hmr, 1),
@@ -744,8 +784,9 @@ for mat, lines in mat_lines.items():
     if not machine_status:
         continue
 
-    min_days_left = min(m['est_days_left'] for m in machine_status)
-    max_elapsed_pct = max(m['elapsed_pct'] for m in machine_status)
+    active_non_dormant = [m for m in machine_status if m['status'] != 'dormant']
+    min_days_left = min(m['est_days_left'] for m in (active_non_dormant or machine_status))
+    max_elapsed_pct = max(m['elapsed_pct'] for m in (active_non_dormant or machine_status))
     urgent_units = overdue_cnt + due30_cnt
     demand_30d_qty = urgent_units * avg_qty_per_replace
     demand_90d_qty = (urgent_units + due90_cnt) * avg_qty_per_replace
@@ -762,13 +803,15 @@ for mat, lines in mat_lines.items():
         reorder_qty_30d = 0
         vmi_action = 'IN STOCK'
 
-    overall_status = 'overdue' if overdue_cnt > 0 else ('due_30' if due30_cnt > 0 else ('due_90' if due90_cnt > 0 else 'healthy'))
+    overall_status = 'overdue' if overdue_cnt > 0 else ('due_30' if due30_cnt > 0 else ('due_90' if due90_cnt > 0 else ('healthy' if healthy_cnt > 0 else 'dormant')))
+    mat_category = classify_material_category(desc, primary_cat)
 
     material_life_records.append({
         'material': mat,
         'description': desc,
         'category': primary_cat,
         'sub_category': primary_subcat,
+        'material_category': mat_category,
         'models': models,
         'equipments': equips,
         'cohorts': cohorts,
@@ -794,6 +837,7 @@ for mat, lines in mat_lines.items():
         'due30_units': due30_cnt,
         'due90_units': due90_cnt,
         'healthy_units': healthy_cnt,
+        'dormant_units': dormant_cnt,
         'min_days_left': min_days_left,
         'max_elapsed_pct': max_elapsed_pct,
         'overall_status': overall_status,
@@ -987,7 +1031,7 @@ for i, w in enumerate([13, 14, 19, 17, 13, 15, 14, 13, 12, 11], 1):
 # 5E. NEW SHEET: Material Life Master (HMR & Days Life + VMI Reorder Plan)
 ws_ml = replace_sheet(wb_out, 'Material Life Master', 2)
 ml_headers = [
-    'Material (UMC)', 'Product Description', 'Category', 'Spare Sub-Category',
+    'Material (UMC)', 'Product Description', 'Material Category', 'Category', 'Spare Sub-Category',
     'Equipments', 'Life Basis', 'Intervals', 'Avg Life (HMR)', 'Median Life (HMR)',
     'Avg Hrs/Day', 'Avg Life (Days)', 'Active Units', 'Overdue Units', 'Due <=30d',
     'Min Days Left', 'VMI Available', 'Reorder Qty', 'Est. Reorder Cost (INR)', 'VMI Action'
@@ -995,19 +1039,19 @@ ml_headers = [
 ws_ml.append(ml_headers)
 for r_i, ml in enumerate(material_life_records, 2):
     ws_ml.append([
-        ml['material'], ml['description'], ml['category'], ml['sub_category'],
+        ml['material'], ml['description'], ml['material_category'], ml['category'], ml['sub_category'],
         ', '.join(ml['equipments']), ml['life_basis'], ml['intervals_count'],
         ml['avg_life_hmr'], ml['median_life_hmr'], ml['avg_daily_hrs'],
         ml['avg_life_days'], ml['active_units'], ml['overdue_units'], ml['due30_units'],
         ml['min_days_left'], ml['vmi_avail'], ml['reorder_qty'], ml['reorder_cost'], ml['vmi_action']
     ])
-    for ci in (7, 8, 9, 12, 13, 14, 16, 17):
+    for ci in (8, 9, 10, 13, 14, 15, 17, 18):
         ws_ml.cell(r_i, ci).number_format = '#,##0'
-    for ci in (10, 11, 15):
+    for ci in (11, 12, 16):
         ws_ml.cell(r_i, ci).number_format = '0.0'
-    ws_ml.cell(r_i, 18).number_format = '#,##0.00'
+    ws_ml.cell(r_i, 19).number_format = '#,##0.00'
 style_header_row(ws_ml, len(ml_headers))
-for i, w in enumerate([18, 40, 18, 22, 22, 17, 10, 14, 15, 11, 14, 11, 12, 10, 12, 12, 11, 18, 15], 1):
+for i, w in enumerate([18, 40, 26, 18, 22, 22, 17, 10, 14, 15, 11, 14, 11, 12, 10, 12, 12, 11, 18, 15], 1):
     ws_ml.column_dimensions[get_column_letter(i)].width = w
 
 if 'Sheet' in wb_out.sheetnames and wb_out['Sheet'].max_row <= 1:
@@ -1073,6 +1117,7 @@ cc_js = [{
     'spare_category': r['spare_category'],
     'sub_category': r['sub_category'],
     'sub_category_source': r['sub_category_source'],
+    'material_category': r['material_category'],
     'recorded_hmr': r['recorded_hmr'],
     'effective_hmr': r['effective_hmr'],
     'hmr_source': r['hmr_source'],
