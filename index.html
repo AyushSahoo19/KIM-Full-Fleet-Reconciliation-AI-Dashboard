@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=9.2" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=9.4" />
   <link rel="stylesheet" href="assets/css/chatbot.css?v=9.1" />
 </head>
 <body>
@@ -1263,6 +1263,129 @@
       <!-- 4 Material Life KPIs -->
       <div class="pl-kpi-grid" id="mlKpiGrid"></div>
 
+      <!-- FEATURED SECTION: MATERIAL-WISE AVG HOURS (HMR) BY FLEET — BAR GRAPH + IN-CARD FILTERS + SIDE TABLE -->
+      <div class="card" id="cardMlMatFleetHours">
+        <div class="card-head">
+          <div>
+            <div class="card-title" id="mlMfTitle"><i class="fa-solid fa-chart-bar" style="color:var(--brand-blue);"></i> Material-Wise Average Hours (HMR) by Fleet</div>
+            <div class="card-subtitle" id="mlMfSub">Compare each material's average operating hours (HMR) for every fleet — filter by fleet, cohort, category, HMR range, or compare fleets side-by-side</div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <div class="segmented" id="mlMfModePills" title="Switch bar graph comparison mode">
+              <button class="seg-btn active" data-mlmfm="single">Fleet Bar Graph</button>
+              <button class="seg-btn" data-mlmfm="compare">Compare Fleets</button>
+              <button class="seg-btn" data-mlmfm="cohort">Old vs New Fleet</button>
+            </div>
+            <div class="segmented" id="mlMfOrientPills" title="Switch vertical or horizontal bars">
+              <button class="seg-btn active" data-mlmfo="vertical"><i class="fa-solid fa-chart-column"></i> Vertical</button>
+              <button class="seg-btn" data-mlmfo="horizontal"><i class="fa-solid fa-bars-staggered"></i> Horizontal</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Dedicated Bar Graph Filters -->
+        <div class="ml-bar-filter-strip">
+          <div>
+            <label for="mlMfFleetFilter">Fleet / Equipment Type</label>
+            <select id="mlMfFleetFilter" class="pl-select">
+              <option value="ALL">All Fleets (Combined)</option>
+              <option value="DUMPER">DUMPER Fleet (10 Units)</option>
+              <option value="TRACK DOZER">TRACK DOZER Fleet (4 Units)</option>
+              <option value="WHEEL LOADER">WHEEL LOADER Fleet (3 Units)</option>
+              <option value="WHEEL DOZER">WHEEL DOZER Fleet (1 Unit)</option>
+              <option value="GRADER">GRADER Fleet (1 Unit)</option>
+              <option value="SPRINKLER">SPRINKLER Fleet (2 Units)</option>
+            </select>
+          </div>
+          <div>
+            <label for="mlMfCohortFilter">Fleet Cohort</label>
+            <select id="mlMfCohortFilter" class="pl-select">
+              <option value="ALL">All Cohorts (Old + New)</option>
+              <option value="Old Fleet">Old Fleet (13 Units)</option>
+              <option value="New Fleet">New Fleet (8 Units)</option>
+            </select>
+          </div>
+          <div>
+            <label for="mlMfCatFilter">Material Category</label>
+            <select id="mlMfCatFilter" class="pl-select">
+              <option value="ALL">All 12 Categories</option>
+            </select>
+          </div>
+          <div>
+            <label for="mlMfHmrBand">Avg Hours (HMR) Band</label>
+            <select id="mlMfHmrBand" class="pl-select">
+              <option value="ALL">All Avg Hours (HMR)</option>
+              <option value="lt500">Fast Wear (&lt; 500 HMR)</option>
+              <option value="500_1500">Short (500 – 1,500 HMR)</option>
+              <option value="1500_3000">Medium (1,500 – 3,000 HMR)</option>
+              <option value="3000_6000">Long (3,000 – 6,000 HMR)</option>
+              <option value="gt6000">Major Overhaul (&gt; 6,000 HMR)</option>
+            </select>
+          </div>
+          <div>
+            <label>Custom Avg HMR Range</label>
+            <div style="display:flex; gap:5px; align-items:center;">
+              <input type="number" id="mlMfMinHmr" class="pl-select" style="width:50%; min-width:0;" placeholder="Min hrs" min="0" />
+              <span style="color:var(--text-muted); font-size:11px;">–</span>
+              <input type="number" id="mlMfMaxHmr" class="pl-select" style="width:50%; min-width:0;" placeholder="Max hrs" min="0" />
+            </div>
+          </div>
+          <div>
+            <label for="mlMfSort">Sort Materials By</label>
+            <select id="mlMfSort" class="pl-select">
+              <option value="hmr_desc">Highest Avg Hours (HMR)</option>
+              <option value="hmr_asc">Lowest Avg Hours (HMR)</option>
+              <option value="spend_desc">Highest Spend (₹)</option>
+              <option value="units_desc">Most Fleet Units</option>
+            </select>
+          </div>
+          <div>
+            <label for="mlMfLimit">Bars Displayed</label>
+            <select id="mlMfLimit" class="pl-select">
+              <option value="10">Top 10 Materials</option>
+              <option value="15" selected>Top 15 Materials</option>
+              <option value="25">Top 25 Materials</option>
+              <option value="40">Top 40 Materials</option>
+            </select>
+          </div>
+          <div>
+            <label for="mlMfSearch">Search Material / UMC</label>
+            <div style="display:flex; gap:5px;">
+              <input type="text" id="mlMfSearch" class="pl-select" style="flex:1; min-width:0;" placeholder="Filter UMC or part..." />
+              <button class="btn btn-soft btn-sm" id="btnExportMlMfCsv" type="button" title="Export Fleet Material Avg Hours CSV" style="height:31px; padding:0 8px;">
+                <i class="fa-solid fa-download"></i>
+              </button>
+              <button class="btn btn-soft btn-sm" id="btnResetMlMf" type="button" title="Reset Bar Graph Filters" style="height:31px; padding:0 8px;">
+                <i class="fa-solid fa-rotate-left"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Fleet Summary Chips -->
+        <div class="ml-mf-summary-strip" id="mlMfSummaryPills"></div>
+
+        <!-- Bar Graph + Synchronized Side Table -->
+        <div class="ml-bar-split">
+          <div class="ml-bar-chart-wrap">
+            <canvas id="chartMlMatFleetHours"></canvas>
+          </div>
+          <div class="ml-side-table-wrap">
+            <table class="clean-table pl-compact-table">
+              <thead>
+                <tr>
+                  <th>Material (UMC &amp; Desc)</th>
+                  <th>Fleet</th>
+                  <th class="num">Avg Hrs (HMR)</th>
+                  <th class="num">Days / vs. Avg</th>
+                </tr>
+              </thead>
+              <tbody id="tbodyMlMatFleetHours"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
       <!-- SECTION 1: Equipment-Wise & Fleet-Wise Average Life Analyzer (Graph + Table) -->
       <div class="card">
         <div class="card-head">
@@ -1413,11 +1536,11 @@
     </div>
   </div>
 
-  <script src="data/dashboard_data.js?v=9.3"></script>
-  <script src="assets/js/core/app.js?v=9.3"></script>
-  <script src="assets/js/ai/ai_trend_planner.js?v=9.3"></script>
-  <script src="assets/js/ai/material_life_tracker.js?v=9.3"></script>
-  <script src="assets/js/ai/recon_query_engine.js?v=9.3"></script>
-  <script src="assets/js/ai/chatbot.js?v=9.3"></script>
+  <script src="data/dashboard_data.js?v=9.5"></script>
+  <script src="assets/js/core/app.js?v=9.5"></script>
+  <script src="assets/js/ai/ai_trend_planner.js?v=9.5"></script>
+  <script src="assets/js/ai/material_life_tracker.js?v=9.5"></script>
+  <script src="assets/js/ai/recon_query_engine.js?v=9.5"></script>
+  <script src="assets/js/ai/chatbot.js?v=9.5"></script>
 </body>
 </html>
