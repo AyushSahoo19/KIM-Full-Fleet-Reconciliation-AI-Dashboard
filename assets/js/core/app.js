@@ -146,6 +146,9 @@
       if ((viewId === 'material-life' || viewId === 'all') && window.KIM_MATERIAL_LIFE) {
         window.KIM_MATERIAL_LIFE.onViewActivated();
       }
+      if ((viewId === 'fleet-consumption' || viewId === 'all') && window.KIM_FLEET_CONSUMPTION) {
+        window.KIM_FLEET_CONSUMPTION.onViewActivated();
+      }
     });
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -647,6 +650,9 @@
     }
     if (window.KIM_MATERIAL_LIFE) {
       window.KIM_MATERIAL_LIFE.syncFromDashboard(state);
+    }
+    if (window.KIM_FLEET_CONSUMPTION) {
+      window.KIM_FLEET_CONSUMPTION.syncFromDashboard(state);
     }
     window.dispatchEvent(new CustomEvent('kim-dashboard-updated'));
   }

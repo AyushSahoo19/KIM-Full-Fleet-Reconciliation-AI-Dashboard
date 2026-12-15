@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=9.7" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=9.8" />
   <link rel="stylesheet" href="assets/css/chatbot.css?v=9.1" />
 </head>
 <body>
@@ -77,6 +77,9 @@
         </button>
         <button class="tab-btn" data-view="material-life" title="Material / Spare Life Tracking (HMR & Days) & VMI Reorder Planner">
           <i class="fa-solid fa-heart-pulse"></i> Material Life
+        </button>
+        <button class="tab-btn" data-view="fleet-consumption" title="Fleet-Wise Material Consumption, Frequency Side Panel & Slab-Wise Breakdown">
+          <i class="fa-solid fa-cubes-stacked"></i> Fleet Consumption
         </button>
         <button class="tab-btn" data-view="all" title="Show all sections on one continuous page">
           <i class="fa-solid fa-layer-group"></i> Full Report
@@ -1298,7 +1301,7 @@
               <option value="WHEEL LOADER">WHEEL LOADER Fleet (3 Units)</option>
               <option value="WHEEL DOZER">WHEEL DOZER Fleet (1 Unit)</option>
               <option value="GRADER">GRADER Fleet (1 Unit)</option>
-              <option value="SPRINKLER">SPRINKLER Fleet (2 Units)</option>
+              <option value="WATER SPRINKLER">WATER SPRINKLER Fleet (2 Units)</option>
             </select>
           </div>
           <div>
@@ -1555,9 +1558,471 @@
       </div>
     </div>
 
+    <!-- ======================================================================
+         VIEW 8: FLEET-WISE MATERIAL CONSUMPTION, FREQUENCY & SLAB BREAKDOWN
+         ====================================================================== -->
+    <div class="view-panel" id="view-fleet-consumption" data-view-panel="fleet-consumption">
+      <div class="section-heading">
+        <div>
+          <div class="section-eyebrow"><i class="fa-solid fa-cubes-stacked"></i> Fleet Spares Intelligence • Frequency, High-Consumed Materials &amp; Slab-Wise Breakdown</div>
+          <h2 class="section-title">Fleet-Wise Material Consumption &amp; Slab-Wise Analysis</h2>
+          <p class="section-desc">Analyze material consumption, order frequencies, and most-ordered parts across every fleet, click any fleet to open the full <strong>Fleet Material Deep-Dive Side Panel</strong>, and drill into slab-wise material consumption for each fleet.</p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <button class="btn btn-primary btn-sm" id="btnOpenFcDrawerQuick" type="button">
+            <i class="fa-solid fa-table-columns"></i> Open Fleet Side Panel
+          </button>
+          <button class="btn btn-soft btn-sm" id="btnExportFcCsv" type="button">
+            <i class="fa-solid fa-file-csv"></i> Export CSV
+          </button>
+        </div>
+      </div>
+
+      <!-- Dedicated Fleet Consumption Filter Bar -->
+      <div class="card" style="padding:14px 16px;">
+        <div class="ml-bar-filter-strip" style="margin-bottom:0; background:transparent; border:none; padding:0;">
+          <div>
+            <label for="fcFleetFilter">Fleet / Equipment</label>
+            <select id="fcFleetFilter" class="pl-select">
+              <option value="ALL">All Fleets (6 Types)</option>
+              <option value="DUMPER">DUMPER (10 Units)</option>
+              <option value="TRACK DOZER">TRACK DOZER (4 Units)</option>
+              <option value="WHEEL LOADER">WHEEL LOADER (3 Units)</option>
+              <option value="WHEEL DOZER">WHEEL DOZER (1 Unit)</option>
+              <option value="GRADER">GRADER (1 Unit)</option>
+              <option value="WATER SPRINKLER">WATER SPRINKLER (2 Units)</option>
+            </select>
+          </div>
+          <div>
+            <label for="fcCohortFilter">Fleet Cohort</label>
+            <select id="fcCohortFilter" class="pl-select">
+              <option value="ALL">All Cohorts (21 Units)</option>
+              <option value="Old Fleet">Old Fleet (13 Units)</option>
+              <option value="New Fleet">New Fleet (8 Units)</option>
+            </select>
+          </div>
+          <div>
+            <label for="fcSpendCatFilter">Spend Category</label>
+            <select id="fcSpendCatFilter" class="pl-select">
+              <option value="ALL">All (FMC + Non-Cap + GET)</option>
+              <option value="Cap Consumption">FMC Cap Consumption</option>
+              <option value="NON-Cap Consumption">NON-Cap (NON-FMC)</option>
+              <option value="GET">GET</option>
+            </select>
+          </div>
+          <div>
+            <label for="fcMatCatFilter">Material Category (12)</label>
+            <select id="fcMatCatFilter" class="pl-select">
+              <option value="ALL">All 12 Material Categories</option>
+            </select>
+          </div>
+          <div>
+            <label for="fcSlabFilter">HMR Slab Filter</label>
+            <select id="fcSlabFilter" class="pl-select">
+              <option value="ALL">All Slabs (SLAB 1–SLAB 9)</option>
+            </select>
+          </div>
+          <div>
+            <label for="fcYearFilter">Operating Year</label>
+            <select id="fcYearFilter" class="pl-select">
+              <option value="ALL">All Years (YEAR 1–YEAR 12)</option>
+            </select>
+          </div>
+          <div>
+            <label for="fcTopSort">Sort Materials By</label>
+            <select id="fcTopSort" class="pl-select">
+              <option value="spend_desc">Highest Consumed (₹)</option>
+              <option value="freq_desc">Most Ordered (PO Freq)</option>
+              <option value="qty_desc">Highest Qty Ordered</option>
+              <option value="life_asc">Shortest Avg Life (Days)</option>
+              <option value="life_desc">Longest Avg Life (Days)</option>
+            </select>
+          </div>
+          <div style="grid-column: span 3;">
+            <label for="fcSearch">Search Material / UMC / M/C Sl. No.</label>
+            <div style="display:flex; gap:6px;">
+              <input type="text" id="fcSearch" class="pl-select" style="flex:1; min-width:0;" placeholder="Search UMC, part description, sub-category, or M/C serial no..." />
+              <button class="btn btn-soft btn-sm" id="btnResetFcFilters" type="button" style="height:31px; padding:0 10px;">
+                <i class="fa-solid fa-rotate-left"></i> Reset
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4 Live Fleet Consumption KPIs -->
+      <div class="pl-kpi-grid" id="fcKpiGrid"></div>
+
+      <!-- SECTION A: FLEET-WISE MATERIAL CONSUMPTION & FREQUENCY BAR GRAPH + CLICKABLE TABLE -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title"><i class="fa-solid fa-truck-monster" style="color:var(--brand-blue);"></i> Fleet-Wise Material Consumption, Frequency &amp; Spend Overview</div>
+            <div class="card-subtitle">Click any fleet bar or fleet row to open the <strong>Fleet Material Deep-Dive Side Panel</strong> with all materials, Avg Life (Days/HMR), order frequencies &amp; top parts</div>
+          </div>
+          <div class="segmented" id="fcFleetMetricPills">
+            <button class="seg-btn active" data-fcfm="spend">Consumption (₹)</button>
+            <button class="seg-btn" data-fcfm="freq">Order Freq (POs)</button>
+            <button class="seg-btn" data-fcfm="qty">Total Qty</button>
+            <button class="seg-btn" data-fcfm="per_unit">Spend / Unit</button>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="chart-box-tall">
+            <canvas id="chartFcFleetBar"></canvas>
+          </div>
+          <div class="table-box" style="max-height:315px; overflow:auto;">
+            <table class="clean-table pl-compact-table">
+              <thead>
+                <tr>
+                  <th>Fleet (Click for Panel)</th>
+                  <th class="num">UMCs</th>
+                  <th class="num">PO Freq</th>
+                  <th class="num">Total Qty</th>
+                  <th class="num">Total Spend (₹)</th>
+                  <th>Top Material</th>
+                </tr>
+              </thead>
+              <tbody id="tbodyFcFleetSummary"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- SECTION B: HIGH-CONSUMED & MOST FREQUENTLY ORDERED MATERIALS FLEET-WISE -->
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title" id="fcHighSpendTitle"><i class="fa-solid fa-fire-flame-curved" style="color:#ef4444;"></i> Top High-Consumed Materials by Spend (₹)</div>
+              <div class="card-subtitle">Top 12 highest-value spares for active fleet scope • Click any bar to inspect in Fleet Side Panel</div>
+            </div>
+            <span class="badge badge-blue" id="fcHighSpendScopeBadge">All Fleets</span>
+          </div>
+          <div class="chart-box-tall" style="height:330px;">
+            <canvas id="chartFcTopSpend"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title" id="fcMostFreqTitle"><i class="fa-solid fa-repeat" style="color:#10b981;"></i> Most Ordered Materials (Frequency &amp; Qty)</div>
+              <div class="card-subtitle">Materials ordered most frequently across fleet PO lines with Avg Life (Days/HMR) in tooltip</div>
+            </div>
+            <div class="segmented" id="fcFreqModePills">
+              <button class="seg-btn active" data-fcfq="freq">PO Frequency</button>
+              <button class="seg-btn" data-fcfq="qty">Total Qty</button>
+            </div>
+          </div>
+          <div class="chart-box-tall" style="height:330px;">
+            <canvas id="chartFcTopFreq"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Master Consumed Materials Table -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title"><i class="fa-solid fa-list-ol" style="color:var(--brand-blue);"></i> Fleet-Wise Material Consumption &amp; Frequency Ledger</div>
+            <div class="card-subtitle">Complete material-level spend, PO order frequency, total qty, and observed Avg Life (Days &amp; HMR) — click any row to open its Fleet Side Panel</div>
+          </div>
+          <span class="badge badge-blue" id="fcMasterCountBadge">0 Materials</span>
+        </div>
+        <div class="table-box" style="max-height:360px; overflow:auto;">
+          <table class="clean-table pl-compact-table">
+            <thead>
+              <tr>
+                <th>Material (UMC &amp; Description)</th>
+                <th>Category</th>
+                <th>Fleets / Units</th>
+                <th class="num">PO Freq</th>
+                <th class="num">Total Qty</th>
+                <th class="num">Avg Life (Days / HMR)</th>
+                <th class="num">Consumption (₹)</th>
+                <th class="num">Share %</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyFcTopMaterials"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- ====================================================================
+           SECTION C: DEDICATED SLAB-WISE ANALYSIS FOR EACH FLEET +
+           MATERIAL CONSUMPTION BREAKDOWN IN EACH RESPECTIVE SLAB
+           ==================================================================== -->
+      <div class="card" id="cardFcSlabAnalysis">
+        <div class="card-head">
+          <div>
+            <div class="section-eyebrow" style="margin-bottom:4px;"><i class="fa-solid fa-layer-group"></i> Dedicated Slab-Wise Fleet &amp; Material Breakdown</div>
+            <div class="card-title" id="fcSlabSectionTitle">Slab-Wise Consumption Analysis by Fleet (SLAB 1 – SLAB 9)</div>
+            <div class="card-subtitle" id="fcSlabSectionSub">Inspect slab-by-slab consumption for any fleet and click any slab bar, pill, or row to see every material consumed inside that respective slab</div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <select id="fcSlabFleetSelect" class="pl-select" style="height:32px; font-size:11.5px; min-width:170px;">
+              <option value="ALL">All Fleets Combined</option>
+              <option value="DUMPER">DUMPER Fleet (10 Units)</option>
+              <option value="TRACK DOZER">TRACK DOZER Fleet (4 Units)</option>
+              <option value="WHEEL LOADER">WHEEL LOADER Fleet (3 Units)</option>
+              <option value="WHEEL DOZER">WHEEL DOZER Fleet (1 Unit)</option>
+              <option value="GRADER">GRADER Fleet (1 Unit)</option>
+              <option value="WATER SPRINKLER">WATER SPRINKLER Fleet (2 Units)</option>
+            </select>
+            <div class="segmented" id="fcSlabChartModePills">
+              <button class="seg-btn active" data-fcsm="stacked">Slab Spend (FMC/Non-Cap/GET)</button>
+              <button class="seg-btn" data-fcsm="compare">Compare Fleets by Slab</button>
+              <button class="seg-btn" data-fcsm="freq">Order Freq by Slab</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Slab Interactive Pill Selector -->
+        <div class="fc-slab-pills" id="fcSlabPickPills"></div>
+
+        <!-- Top Row: Slab Consumption Bar Graph + Slab Summary Matrix -->
+        <div class="grid-2" style="margin-bottom:16px;">
+          <div class="chart-box-tall" style="height:320px;">
+            <canvas id="chartFcSlabFleet"></canvas>
+          </div>
+          <div class="table-box" style="max-height:320px; overflow:auto;">
+            <table class="clean-table pl-compact-table">
+              <thead>
+                <tr>
+                  <th>HMR Slab</th>
+                  <th class="num">Units</th>
+                  <th class="num">UMCs</th>
+                  <th class="num">PO Freq</th>
+                  <th class="num">FMC (₹)</th>
+                  <th class="num">Non-Cap+GET</th>
+                  <th class="num">Total Spend</th>
+                </tr>
+              </thead>
+              <tbody id="tbodyFcSlabSummary"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Bottom Row: Material-Wise Breakdown in Selected Respective Slab -->
+        <div style="border-top:1px solid var(--border-light); padding-top:14px;">
+          <div class="card-head" style="margin-bottom:10px;">
+            <div>
+              <div class="card-title" id="fcSlabMatTitle"><i class="fa-solid fa-boxes-packing" style="color:#f59e0b;"></i> Material Consumption Breakdown — All Slabs</div>
+              <div class="card-subtitle" id="fcSlabMatSub">Detailed breakdown of every material consumed in the selected slab &amp; fleet</div>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+              <select id="fcSmCatFilter" class="pl-select" style="height:30px; font-size:11.5px; max-width:190px;">
+                <option value="ALL">All Material Categories</option>
+              </select>
+              <select id="fcSmSpendFilter" class="pl-select" style="height:30px; font-size:11.5px;">
+                <option value="ALL">All Spend Types</option>
+                <option value="Cap Consumption">FMC Only</option>
+                <option value="NON-Cap Consumption">Non-Cap Only</option>
+                <option value="GET">GET Only</option>
+              </select>
+              <div class="segmented" id="fcSmMetricPills">
+                <button class="seg-btn active" data-fcsmm="spend">Spend (₹)</button>
+                <button class="seg-btn" data-fcsmm="freq">PO Freq</button>
+                <button class="seg-btn" data-fcsmm="qty">Qty</button>
+              </div>
+              <input type="text" id="fcSmSearch" class="pl-select" style="height:30px; font-size:11.5px; width:165px;" placeholder="Search slab material..." />
+              <button class="btn btn-soft btn-sm" id="btnExportFcSlabCsv" type="button" style="height:30px; padding:0 9px;" title="Export Selected Slab Materials CSV">
+                <i class="fa-solid fa-download"></i> CSV
+              </button>
+            </div>
+          </div>
+
+          <div class="ml-bar-split">
+            <div class="ml-bar-chart-wrap" style="height:360px;">
+              <canvas id="chartFcSlabMatBar"></canvas>
+            </div>
+            <div class="ml-side-table-wrap" style="max-height:360px;">
+              <table class="clean-table pl-compact-table">
+                <thead>
+                  <tr>
+                    <th>Material (UMC &amp; Desc)</th>
+                    <th>Slab / Cat</th>
+                    <th class="num">Freq / Qty</th>
+                    <th class="num">Avg Life</th>
+                    <th class="num">Spend (₹)</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyFcSlabMaterials"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     </main>
     </div>
   </div>
+
+  <!-- ======================================================================
+       SLIDE-OVER SIDE PANEL: FLEET MATERIAL CONSUMPTION & FREQUENCY DRAWER
+       ====================================================================== -->
+  <div class="ml-cat-backdrop" id="fcDrawerBackdrop"></div>
+  <aside class="ml-cat-drawer" id="fcDrawer" aria-hidden="true" role="dialog" aria-label="Fleet Material Consumption &amp; Frequency Side Panel">
+    <div class="ml-cd-header">
+      <div class="ml-cd-title-wrap">
+        <div class="ml-cd-icon" style="background:linear-gradient(135deg,#1d6ff2,#f59e0b);"><i class="fa-solid fa-truck-monster"></i></div>
+        <div style="min-width:0;">
+          <div class="ml-cd-title" id="fcDrTitle">Fleet Material Consumption Deep-Dive</div>
+          <div class="ml-cd-sub" id="fcDrSub">All consumed materials, order frequencies, Avg Life (Days/HMR) &amp; highest spend parts</div>
+        </div>
+      </div>
+      <div class="ml-cd-actions">
+        <select id="fcDrFleetSwitch" class="pl-select" style="height:31px; font-size:11.5px; max-width:190px;" title="Switch Fleet">
+          <option value="ALL">All Fleets (21 Units)</option>
+          <option value="DUMPER">DUMPER Fleet (10)</option>
+          <option value="TRACK DOZER">TRACK DOZER Fleet (4)</option>
+          <option value="WHEEL LOADER">WHEEL LOADER Fleet (3)</option>
+          <option value="WHEEL DOZER">WHEEL DOZER Fleet (1)</option>
+          <option value="GRADER">GRADER Fleet (1)</option>
+          <option value="WATER SPRINKLER">WATER SPRINKLER Fleet (2)</option>
+        </select>
+        <div class="segmented" id="fcDrUnitPills" title="Switch Avg Life graph &amp; table between Days and Hours (HMR)">
+          <button class="seg-btn active" data-fcdru="days"><i class="fa-solid fa-calendar-days"></i> Days</button>
+          <button class="seg-btn" data-fcdru="hmr"><i class="fa-solid fa-clock"></i> Hours (HMR)</button>
+        </div>
+        <button class="btn btn-soft btn-sm" id="btnExportFcDrCsv" type="button" style="height:31px;" title="Export Fleet Materials CSV">
+          <i class="fa-solid fa-file-csv"></i> CSV
+        </button>
+        <button class="ml-cd-close" id="btnCloseFcDr" type="button" title="Close Fleet Side Panel (Esc)">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+    </div>
+
+    <div class="ml-cd-body">
+      <!-- 4 Fleet Drawer KPIs -->
+      <div class="ml-cd-kpi-grid" id="fcDrKpis"></div>
+
+      <!-- In-Panel Fleet Filters -->
+      <div class="ml-cd-filter-grid">
+        <div>
+          <label for="fcDrCohort">Fleet Cohort</label>
+          <select id="fcDrCohort" class="pl-select">
+            <option value="ALL">All (Old + New)</option>
+            <option value="Old Fleet">Old Fleet (13)</option>
+            <option value="New Fleet">New Fleet (8)</option>
+          </select>
+        </div>
+        <div>
+          <label for="fcDrMc">M/C Serial No.</label>
+          <select id="fcDrMc" class="pl-select">
+            <option value="ALL">All Units in Fleet</option>
+          </select>
+        </div>
+        <div>
+          <label for="fcDrSpendCat">Spend Category</label>
+          <select id="fcDrSpendCat" class="pl-select">
+            <option value="ALL">All (FMC + Non-Cap + GET)</option>
+            <option value="Cap Consumption">FMC Cap</option>
+            <option value="NON-Cap Consumption">NON-Cap</option>
+            <option value="GET">GET</option>
+          </select>
+        </div>
+        <div>
+          <label for="fcDrMatCat">Material Category</label>
+          <select id="fcDrMatCat" class="pl-select">
+            <option value="ALL">All 12 Categories</option>
+          </select>
+        </div>
+        <div>
+          <label for="fcDrSlab">HMR Slab</label>
+          <select id="fcDrSlab" class="pl-select">
+            <option value="ALL">All Slabs</option>
+          </select>
+        </div>
+        <div>
+          <label for="fcDrSort">Sort Materials By</label>
+          <select id="fcDrSort" class="pl-select">
+            <option value="spend_desc">Highest Consumed (₹)</option>
+            <option value="freq_desc">Most Ordered (PO Freq)</option>
+            <option value="qty_desc">Highest Qty Ordered</option>
+            <option value="life_desc">Longest Avg Life</option>
+            <option value="life_asc">Shortest Avg Life</option>
+          </select>
+        </div>
+        <div style="grid-column: span 2;">
+          <label for="fcDrSearch">Search Material / UMC</label>
+          <div style="display:flex; gap:6px;">
+            <input type="text" id="fcDrSearch" class="pl-select" style="flex:1; min-width:0;" placeholder="Search part code or description..." />
+            <button class="btn btn-soft btn-sm" id="btnResetFcDr" type="button" style="height:30px; padding:0 10px;">
+              <i class="fa-solid fa-rotate-left"></i> Reset
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Dual Bar Graphs inside Fleet Side Panel: Frequency/Spend + Avg Life (Days/HMR) -->
+      <div class="fc-drawer-dual-charts">
+        <div class="ml-cd-section">
+          <div class="ml-cd-section-head">
+            <div>
+              <div class="ml-cd-section-title" id="fcDrChart1Title"><i class="fa-solid fa-repeat" style="color:#10b981;"></i> Most Ordered &amp; High Consumed</div>
+              <div style="font-size:10.5px; color:var(--text-muted);" id="fcDrChart1Sub">Top 10 materials in this fleet</div>
+            </div>
+            <div class="segmented" id="fcDrMetric1Pills">
+              <button class="seg-btn active" data-fcdr1="freq">Freq (POs)</button>
+              <button class="seg-btn" data-fcdr1="spend">Spend (₹)</button>
+              <button class="seg-btn" data-fcdr1="qty">Qty</button>
+            </div>
+          </div>
+          <div class="fc-drawer-chart-box">
+            <canvas id="chartFcDrFreq"></canvas>
+          </div>
+        </div>
+
+        <div class="ml-cd-section">
+          <div class="ml-cd-section-head">
+            <div>
+              <div class="ml-cd-section-title" id="fcDrChart2Title"><i class="fa-solid fa-heart-pulse" style="color:var(--brand-blue);"></i> Material Avg Life (Days / HMR)</div>
+              <div style="font-size:10.5px; color:var(--text-muted);" id="fcDrChart2Sub">Top 10 materials' fleet Avg Life vs. benchmark</div>
+            </div>
+            <div class="segmented" id="fcDrLifeSortPills">
+              <button class="seg-btn active" data-fcdr2="spend">Top Spend</button>
+              <button class="seg-btn" data-fcdr2="short">Fast Wear</button>
+              <button class="seg-btn" data-fcdr2="long">Longest</button>
+            </div>
+          </div>
+          <div class="fc-drawer-chart-box">
+            <canvas id="chartFcDrLife"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Full Materials Table inside Fleet Side Panel -->
+      <div class="ml-cd-section">
+        <div class="ml-cd-section-head">
+          <div>
+            <div class="ml-cd-section-title" id="fcDrTableTitle"><i class="fa-solid fa-table-list" style="color:var(--brand-blue);"></i> All Consumed Materials in Fleet</div>
+            <div style="font-size:11px; color:var(--text-muted);">Complete list of parts consumed by this fleet with PO frequency, total qty, Avg Life (Days &amp; HMR), slabs &amp; spend</div>
+          </div>
+          <span class="badge badge-blue" id="fcDrRowCountBadge">0 Materials</span>
+        </div>
+        <div class="ml-cd-table-wrap" style="max-height:370px;">
+          <table class="clean-table pl-compact-table">
+            <thead>
+              <tr>
+                <th>Material (UMC &amp; Desc)</th>
+                <th>Category / Slabs</th>
+                <th class="num">PO Freq</th>
+                <th class="num">Qty</th>
+                <th class="num" id="fcDrColLife">Avg Life (Days)</th>
+                <th class="num">Spend (₹)</th>
+                <th class="num">Share</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyFcDrTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </aside>
 
   <!-- ======================================================================
        SLIDE-OVER SIDE PANEL: MATERIAL CATEGORY DEEP-DIVE DRAWER
@@ -1602,7 +2067,7 @@
             <option value="WHEEL LOADER">WHEEL LOADER Fleet</option>
             <option value="WHEEL DOZER">WHEEL DOZER Fleet</option>
             <option value="GRADER">GRADER Fleet</option>
-            <option value="SPRINKLER">SPRINKLER Fleet</option>
+            <option value="WATER SPRINKLER">WATER SPRINKLER Fleet</option>
           </select>
         </div>
         <div>
@@ -1755,11 +2220,12 @@
     </div>
   </aside>
 
-  <script src="data/dashboard_data.js?v=9.7"></script>
-  <script src="assets/js/core/app.js?v=9.7"></script>
-  <script src="assets/js/ai/ai_trend_planner.js?v=9.7"></script>
-  <script src="assets/js/ai/material_life_tracker.js?v=9.7"></script>
-  <script src="assets/js/ai/recon_query_engine.js?v=9.7"></script>
-  <script src="assets/js/ai/chatbot.js?v=9.7"></script>
+  <script src="data/dashboard_data.js?v=9.8"></script>
+  <script src="assets/js/core/app.js?v=9.8"></script>
+  <script src="assets/js/ai/ai_trend_planner.js?v=9.8"></script>
+  <script src="assets/js/ai/material_life_tracker.js?v=9.8"></script>
+  <script src="assets/js/ai/fleet_material_consumption.js?v=9.8"></script>
+  <script src="assets/js/ai/recon_query_engine.js?v=9.8"></script>
+  <script src="assets/js/ai/chatbot.js?v=9.8"></script>
 </body>
 </html>

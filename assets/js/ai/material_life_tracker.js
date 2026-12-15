@@ -685,8 +685,8 @@
     'TRACK DOZER':  { bg: 'rgba(245, 158, 11, 0.85)',  border: '#d97706', short: 'DOZ' },
     'WHEEL LOADER': { bg: 'rgba(16, 185, 129, 0.85)',  border: '#059669', short: 'LDR' },
     'WHEEL DOZER':  { bg: 'rgba(139, 92, 246, 0.85)',  border: '#7c3aed', short: 'W.DOZ' },
-    'GRADER':       { bg: 'rgba(239, 68, 68, 0.84)',   border: '#dc2626', short: 'GRD' },
-    'SPRINKLER':    { bg: 'rgba(6, 182, 212, 0.84)',   border: '#0891b2', short: 'SPR' }
+    'GRADER':          { bg: 'rgba(239, 68, 68, 0.84)',   border: '#dc2626', short: 'GRD' },
+    'WATER SPRINKLER': { bg: 'rgba(6, 182, 212, 0.84)',   border: '#0891b2', short: 'SPR' }
   };
 
   function computeMachineGroupHmr(machines, fallbackHmr, fallbackDaily) {
@@ -780,7 +780,7 @@
     populateMfCategoryDropdown(allRawIgnoringCat);
 
     const activeBasis = mlState.mfCat === 'Tyres, Rims & Wheels' ? 'ALL' : mlState.basisFilter;
-    const fleetOrder = ['DUMPER', 'TRACK DOZER', 'WHEEL LOADER', 'WHEEL DOZER', 'GRADER', 'SPRINKLER'];
+    const fleetOrder = ['DUMPER', 'TRACK DOZER', 'WHEEL LOADER', 'WHEEL DOZER', 'GRADER', 'WATER SPRINKLER'];
 
     // Build material-level rows computed specifically for the selected fleet & cohort
     const rows = [];
@@ -1531,7 +1531,7 @@
       swSel.value = mlState.cdCategory;
     }
 
-    const fleetOrder = ['DUMPER', 'TRACK DOZER', 'WHEEL LOADER', 'WHEEL DOZER', 'GRADER', 'SPRINKLER'];
+    const fleetOrder = ['DUMPER', 'TRACK DOZER', 'WHEEL LOADER', 'WHEEL DOZER', 'GRADER', 'WATER SPRINKLER'];
     const isHmr = mlState.cdUnit === 'hmr';
     const uWord = isHmr ? 'HMR' : 'Days';
     const uShort = isHmr ? 'h' : 'd';
