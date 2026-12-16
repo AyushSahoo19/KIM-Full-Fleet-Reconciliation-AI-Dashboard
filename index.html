@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=10.4" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=10.5" />
   <link rel="stylesheet" href="assets/css/chatbot.css?v=9.1" />
 </head>
 <body>
@@ -475,199 +475,264 @@
          VIEW 2: SLAB & YEAR ANALYSIS (POWER BI SECTIONS 2 & 3)
          ======================================================================== -->
     <div class="view-panel" id="view-analytics" data-view-panel="analytics">
-      <div class="section-heading">
-        <div>
-          <div class="section-eyebrow"><i class="fa-solid fa-chart-column"></i> Sections 2 &amp; 3 • Deep Analytics</div>
-          <h2 class="section-title">Slab-wise &amp; Year-wise Reconciliation</h2>
-          <p class="section-desc">Visualize slab consumption patterns, monthly SMR curves, year-wise CAP value calculations, and clickable UMC drill-downs.</p>
+      <!-- Clean Sub-Tab Navigation inside Slab & Year -->
+      <div class="fc-compact-bar" style="margin-bottom:4px;">
+        <div class="fc-subtab-strip" id="sySubTabs">
+          <button class="fc-subtab-btn active" data-sysub="slabs" type="button">
+            <i class="fa-solid fa-chart-column"></i> Slab Analysis
+          </button>
+          <button class="fc-subtab-btn" data-sysub="yearly" type="button">
+            <i class="fa-solid fa-calendar-days"></i> Year-wise CAP Calculation
+          </button>
         </div>
-        <div style="display:flex; gap:8px;">
-          <button class="btn btn-secondary btn-sm" onclick="window.__switchView('overview')">
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button class="btn btn-soft btn-sm" onclick="window.__switchView('overview')" style="height:30px;">
             <i class="fa-solid fa-arrow-left"></i> Overview
           </button>
-          <button class="btn btn-primary btn-sm" onclick="window.__switchView('decomposition')">
+          <button class="btn btn-primary btn-sm" onclick="window.__switchView('decomposition')" style="height:30px;">
             Decomposition Trees <i class="fa-solid fa-arrow-right"></i>
           </button>
         </div>
       </div>
 
-      <!-- Expanded Slab-wise CAP & Non-Cap Consumption + Selected Fleet Calculation Side Table -->
-      <div class="sy-top-split">
-        <div class="card">
+      <!-- ===== SUB-TAB 1: SLAB ANALYSIS ===== -->
+      <div class="fc-subpanel active" id="sySub-slabs">
+        <!-- Section 1: Full-Width Default Graph + Toggleable CAP & Net Value Calculation Table -->
+        <div id="sySlabTopGrid" class="sy-top-full">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Slab-wise CAP, Non-Cap &amp; GET Consumption</div>
+                <div class="card-subtitle">Click any slab bar to inspect its sub-category &amp; material breakdown below</div>
+              </div>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <div class="segmented" id="slabChartPills">
+                  <button class="seg-btn active" data-type="vs_cap">vs CAP Value</button>
+                  <button class="seg-btn" data-type="grouped">Cap / Non-Cap / GET</button>
+                  <button class="seg-btn" data-type="stacked">Stacked</button>
+                </div>
+                <button class="btn btn-soft btn-sm sy-toggle-btn" id="btnToggleSlabCalcTable" type="button" title="Toggle Slab-wise CAP &amp; Net Value Calculation Table beside the graph">
+                  <i class="fa-solid fa-table"></i> <span>Calculation Table</span>
+                </button>
+              </div>
+            </div>
+            <div class="chart-box-tall" style="height:330px;">
+              <canvas id="chartSlabColumns"></canvas>
+            </div>
+          </div>
+
+          <div class="card" id="wrapSlabCalcTop" style="display:none;">
+            <div class="card-head">
+              <div>
+                <div class="card-title" id="slabCalcTableTitle">Slab-wise CAP &amp; Net Value Calculation</div>
+                <div class="card-subtitle" id="slabCalcTableSub">CAP Value vs. CAP Consumption, Non-Cap/GET &amp; Net Balance per slab</div>
+              </div>
+              <span class="badge badge-blue" id="slabCalcScopeBadge">All Fleet</span>
+            </div>
+            <div class="table-box" style="max-height:330px; overflow-y:auto;">
+              <table class="clean-table pl-compact-table">
+                <thead>
+                  <tr>
+                    <th>Slab</th>
+                    <th class="num">CAP Value</th>
+                    <th class="num">CAP Spend</th>
+                    <th class="num">Non-Cap + GET</th>
+                    <th class="num">Net Value</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodySlabCalcTop"></tbody>
+                <tfoot id="tfootSlabCalcTop"></tfoot>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-divider">
+          <span class="section-divider-label">Section 2 • Slab Distribution (CAP / Non-Cap / GET) &amp; Interactive Slab Breakdown</span>
+          <span class="section-divider-line"></span>
+        </div>
+
+        <!-- Section 2: Left = Slab Distribution (CAP, Non-Cap, GET) | Right = Clicked Slab Sub-Category Graph + Materials Table -->
+        <div class="sy-sec3-split">
+          <!-- LEFT: Slab Distribution including ALL 3 Spare Categories (CAP, Non-Cap, GET) -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Slab Distribution (CAP, Non-Cap &amp; GET)</div>
+                <div class="card-subtitle">Click any slab bar, donut slice, or pill to inspect sub-categories &amp; materials on the right</div>
+              </div>
+              <div class="segmented" id="slabSubVizPills">
+                <button class="seg-btn active" data-subviz="bar">Stacked Bar</button>
+                <button class="seg-btn" data-subviz="donut">Donut Share</button>
+              </div>
+            </div>
+            <div class="fc-slab-pills" id="analyticsSlabPickPills"></div>
+            <div class="chart-box-tall" id="wrapSlabBar" style="height:350px;">
+              <canvas id="chartSlabHorizontalBar"></canvas>
+            </div>
+            <div class="chart-box-tall" id="wrapSlabDonut" style="display:none; height:350px;">
+              <canvas id="chartSlabDonut"></canvas>
+            </div>
+          </div>
+
+          <!-- RIGHT: Clicked Slab Breakdown (Sub-Category Bar Graph + Materials Table) -->
+          <div class="card" id="cardAnalyticsSlabBreakdown">
+            <div class="card-head">
+              <div>
+                <div class="card-title" id="umcPreviewTitle">Slab Breakdown — All Slabs</div>
+                <div class="card-subtitle" id="analyticsSlabBreakSub">Spare Sub-Category bar graph &amp; consumed materials for the selected slab</div>
+              </div>
+              <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                <span class="badge badge-blue" id="selectedSlabIndicator">All Slabs</span>
+                <button class="btn btn-soft btn-sm sy-toggle-btn" id="btnToggleHmrMatrix" type="button" style="height:27px; font-size:11px;" title="Open Slab-wise HMR Interval Matrix &amp; Material Life Benchmarking">
+                  <i class="fa-solid fa-table-cells"></i> <span>HMR Matrix &amp; Life</span>
+                </button>
+                <button class="btn btn-soft btn-sm" onclick="window.__selectSlabForUmc('ALL')" style="height:27px; font-size:11px;">
+                  <i class="fa-solid fa-rotate-left"></i> All Slabs
+                </button>
+              </div>
+            </div>
+
+            <div class="ml-mf-summary-strip" id="analyticsSlabChips" style="margin-bottom:8px;"></div>
+
+            <div style="margin-bottom:10px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                <span style="font-size:11.5px; font-weight:700; color:var(--text-primary);"><i class="fa-solid fa-chart-column" style="color:var(--brand-blue);"></i> Spare Sub-Category Breakdown (Click bar to filter materials)</span>
+                <button class="btn btn-soft btn-sm" id="btnAnalyticsResetSubCat" type="button" style="display:none; height:22px; padding:0 7px; font-size:10px;">All Sub-Categories</button>
+              </div>
+              <div class="fc-drawer-chart-box" style="height:175px;">
+                <canvas id="chartAnalyticsSlabSubCat"></canvas>
+              </div>
+            </div>
+
+            <div class="table-box" style="max-height:245px; overflow-y:auto;">
+              <table class="clean-table pl-compact-table">
+                <thead>
+                  <tr>
+                    <th>UMC / Material</th>
+                    <th>Spare Sub-Category</th>
+                    <th class="num">POs / Qty</th>
+                    <th class="num">Spend (₹)</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodySlabUmcQuick"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Toggleable Slab-wise HMR Interval Matrix + Searchable Material Life Breakdown & Slab Benchmarking -->
+        <div class="card" id="cardSyHmrMatrix" style="display:none;">
           <div class="card-head">
             <div>
-              <div class="card-title">Slab-wise CAP, Non-Cap &amp; GET Consumption</div>
-              <div class="card-subtitle">Click any slab bar to inspect its sub-category &amp; material breakdown below</div>
+              <div class="card-title"><i class="fa-solid fa-table-cells" style="color:var(--brand-blue);"></i> Slab-wise HMR Interval Matrix &amp; Material Life Benchmarking</div>
+              <div class="card-subtitle">Inspect HMR slab intervals, search across all materials, and switch Days / Hours (HMR) to compare slab-by-slab material life</div>
             </div>
-            <div class="segmented" id="slabChartPills">
-              <button class="seg-btn active" data-type="vs_cap">vs CAP Value</button>
-              <button class="seg-btn" data-type="grouped">Cap / Non-Cap / GET</button>
-              <button class="seg-btn" data-type="stacked">Stacked</button>
-            </div>
-          </div>
-          <div class="chart-box-tall" style="height:320px;">
-            <canvas id="chartSlabColumns"></canvas>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <div class="card-title" id="slabCalcTableTitle">Slab-wise CAP &amp; Net Value Calculation</div>
-              <div class="card-subtitle" id="slabCalcTableSub">CAP Value vs. CAP Consumption, Non-Cap/GET &amp; Net Balance per slab</div>
-            </div>
-            <span class="badge badge-blue" id="slabCalcScopeBadge">All Fleet</span>
-          </div>
-          <div class="table-box" style="max-height:320px; overflow-y:auto;">
-            <table class="clean-table pl-compact-table">
-              <thead>
-                <tr>
-                  <th>Slab</th>
-                  <th class="num">CAP Value</th>
-                  <th class="num">CAP Spend</th>
-                  <th class="num">Non-Cap + GET</th>
-                  <th class="num">Net Value</th>
-                </tr>
-              </thead>
-              <tbody id="tbodySlabCalcTop"></tbody>
-              <tfoot id="tfootSlabCalcTop"></tfoot>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      <div class="section-divider">
-        <span class="section-divider-label">Section 2 • Year-wise CAP Value Calculation &amp; Slab Share</span>
-        <span class="section-divider-line"></span>
-      </div>
-
-      <!-- Full-Width Clean Year-wise Table -->
-      <div class="card">
-        <div class="card-head">
-          <div>
-            <div class="card-title">Year-wise CAP Value Calculation &amp; Reconciliation Matrix</div>
-            <div class="card-subtitle">Switch between reconciled yearly totals and granular Cost/Hr slab rate splits</div>
-          </div>
-          <div class="segmented" id="yearTableModePills">
-            <button class="seg-btn active" data-view="summary">Reconciled by Year</button>
-            <button class="seg-btn" data-view="detailed">Cost/Hr Rate Splits</button>
-          </div>
-        </div>
-        <div class="table-box" style="max-height:360px; overflow-y:auto;">
-          <table class="clean-table">
-            <thead>
-              <tr>
-                <th>Year</th>
-                <th class="num">Run Hours</th>
-                <th class="num">Parity Factor</th>
-                <th>Cost / Hr (₹)</th>
-                <th class="num">CAP Value (₹)</th>
-                <th class="num">CAP Consumption (₹)</th>
-                <th class="num">Net Variance</th>
-              </tr>
-            </thead>
-            <tbody id="tbodyYearwiseCap"></tbody>
-            <tfoot id="tfootYearwiseCap"></tfoot>
-          </table>
-        </div>
-      </div>
-
-      <div class="section-divider">
-        <span class="section-divider-label">Section 3 • Slab Distribution (CAP / Non-Cap / GET) &amp; Interactive Slab Breakdown</span>
-        <span class="section-divider-line"></span>
-      </div>
-
-      <!-- Section 3: Left = Slab Distribution (CAP, Non-Cap, GET) | Right = Clicked Slab Sub-Category Graph + Materials Table -->
-      <div class="sy-sec3-split">
-        <!-- LEFT: Slab Distribution including ALL 3 Spare Categories (CAP, Non-Cap, GET) -->
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <div class="card-title">Slab Distribution (CAP, Non-Cap &amp; GET)</div>
-              <div class="card-subtitle">Click any slab bar, donut slice, or pill to inspect sub-categories &amp; materials on the right</div>
-            </div>
-            <div class="segmented" id="slabSubVizPills">
-              <button class="seg-btn active" data-subviz="bar">Stacked Bar</button>
-              <button class="seg-btn" data-subviz="donut">Donut Share</button>
-            </div>
-          </div>
-          <div class="fc-slab-pills" id="analyticsSlabPickPills"></div>
-          <div class="chart-box-tall" id="wrapSlabBar" style="height:350px;">
-            <canvas id="chartSlabHorizontalBar"></canvas>
-          </div>
-          <div class="chart-box-tall" id="wrapSlabDonut" style="display:none; height:350px;">
-            <canvas id="chartSlabDonut"></canvas>
-          </div>
-        </div>
-
-        <!-- RIGHT: Clicked Slab Breakdown (Sub-Category Bar Graph + Materials Table) -->
-        <div class="card" id="cardAnalyticsSlabBreakdown">
-          <div class="card-head">
-            <div>
-              <div class="card-title" id="umcPreviewTitle">Slab Breakdown — All Slabs</div>
-              <div class="card-subtitle" id="analyticsSlabBreakSub">Spare Sub-Category bar graph &amp; consumed materials for the selected slab</div>
-            </div>
-            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-              <span class="badge badge-blue" id="selectedSlabIndicator">All Slabs</span>
-              <button class="btn btn-soft btn-sm" onclick="window.__selectSlabForUmc('ALL')" style="height:27px; font-size:11px;">
-                <i class="fa-solid fa-rotate-left"></i> All Slabs
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <input type="text" id="syHmrMatSearch" class="pl-input" style="height:30px; min-width:230px; font-size:11.5px;" placeholder="Search UMC or material across all slabs..." />
+              <div class="segmented" id="syHmrUnitPills" title="Toggle Material Life between Days and Hours (HMR)">
+                <button class="seg-btn active" data-syhu="days" type="button">Days</button>
+                <button class="seg-btn" data-syhu="hmr" type="button">Hours (HMR)</button>
+              </div>
+              <button class="btn btn-soft btn-sm" id="btnCloseSyHmrMatrix" type="button" style="height:30px;" title="Hide HMR Matrix &amp; Material Life">
+                <i class="fa-solid fa-xmark"></i> Close
               </button>
             </div>
           </div>
 
-          <div class="ml-mf-summary-strip" id="analyticsSlabChips" style="margin-bottom:8px;"></div>
-
-          <div style="margin-bottom:10px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-              <span style="font-size:11.5px; font-weight:700; color:var(--text-primary);"><i class="fa-solid fa-chart-column" style="color:var(--brand-blue);"></i> Spare Sub-Category Breakdown (Click bar to filter materials)</span>
-              <button class="btn btn-soft btn-sm" id="btnAnalyticsResetSubCat" type="button" style="display:none; height:22px; padding:0 7px; font-size:10px;">All Sub-Categories</button>
-            </div>
-            <div class="fc-drawer-chart-box" style="height:175px;">
-              <canvas id="chartAnalyticsSlabSubCat"></canvas>
-            </div>
-          </div>
-
-          <div class="table-box" style="max-height:245px; overflow-y:auto;">
+          <!-- Part A: Slab-wise HMR Interval Matrix -->
+          <div class="table-box" style="max-height:240px; overflow-y:auto; margin-bottom:14px;">
             <table class="clean-table pl-compact-table">
               <thead>
                 <tr>
-                  <th>UMC / Material</th>
-                  <th>Spare Sub-Category</th>
-                  <th class="num">POs / Qty</th>
-                  <th class="num">Spend (₹)</th>
+                  <th>Slab</th>
+                  <th>HMR Interval</th>
+                  <th class="num">CAP Value (₹)</th>
+                  <th class="num">Cap Spend (₹)</th>
+                  <th class="num">Non-Cap (₹)</th>
+                  <th class="num">GET (₹)</th>
+                  <th class="num">POs</th>
+                  <th>Inspect</th>
                 </tr>
               </thead>
-              <tbody id="tbodySlabUmcQuick"></tbody>
+              <tbody id="tbodySlabHmr"></tbody>
+              <tfoot id="tfootSlabHmr"></tfoot>
             </table>
+          </div>
+
+          <!-- Part B: Material Life Breakdowns Across Slabs & Benchmarking (Days / HMR) -->
+          <div style="border-top:1px solid var(--border-light); padding-top:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+              <div>
+                <div style="font-size:13px; font-weight:700; color:var(--text-primary);" id="syHmrBenchTitle">
+                  <i class="fa-solid fa-scale-balanced" style="color:#10b981;"></i> Material Life Breakdown &amp; Benchmarking Across Slabs (Days)
+                </div>
+                <div style="font-size:11px; color:var(--text-muted);" id="syHmrBenchSubtitle">
+                  Click any material bar or row to view its exact SLAB 1–9 life breakdown (Highest, Avg &amp; Lowest)
+                </div>
+              </div>
+              <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                <span class="badge badge-blue" id="syHmrMatCountBadge">0 Materials</span>
+                <button class="btn btn-soft btn-sm" id="btnSyHmrBackAll" type="button" style="display:none; height:26px; font-size:11px;">
+                  <i class="fa-solid fa-arrow-left"></i> All Materials Benchmark
+                </button>
+              </div>
+            </div>
+
+            <div class="sy-hmr-life-grid">
+              <div class="chart-box-tall" style="height:270px;">
+                <canvas id="chartSyHmrLifeBench"></canvas>
+              </div>
+              <div class="table-box" style="max-height:270px; overflow-y:auto;">
+                <table class="clean-table pl-compact-table">
+                  <thead>
+                    <tr>
+                      <th>UMC / Material</th>
+                      <th>Active Slabs</th>
+                      <th class="num" id="syHmrColHigh">High (Days)</th>
+                      <th class="num" id="syHmrColAvg">Avg (Days)</th>
+                      <th class="num" id="syHmrColLow">Low (Days)</th>
+                      <th>Peak Slab</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbodySyHmrLifeBench"></tbody>
+                </table>
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
-      <!-- Compact HMR Interval Reference Matrix -->
-      <div class="card">
-        <div class="card-head">
-          <div>
-            <div class="card-title">Slab-wise HMR Interval Matrix</div>
-            <div class="card-subtitle">Click any slab row to inspect its sub-category graph &amp; materials above</div>
+      <!-- ===== SUB-TAB 2: YEAR-WISE CAP VALUE CALCULATION (SEPARATE TAB) ===== -->
+      <div class="fc-subpanel" id="sySub-yearly">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Year-wise CAP Value Calculation &amp; Reconciliation Matrix</div>
+              <div class="card-subtitle">Switch between reconciled yearly totals and granular Cost/Hr slab rate splits</div>
+            </div>
+            <div class="segmented" id="yearTableModePills">
+              <button class="seg-btn active" data-view="summary">Reconciled by Year</button>
+              <button class="seg-btn" data-view="detailed">Cost/Hr Rate Splits</button>
+            </div>
           </div>
-        </div>
-        <div class="table-box">
-          <table class="clean-table pl-compact-table">
-            <thead>
-              <tr>
-                <th>Slab</th>
-                <th>HMR Interval</th>
-                <th class="num">CAP Value (₹)</th>
-                <th class="num">Cap Spend (₹)</th>
-                <th class="num">Non-Cap (₹)</th>
-                <th class="num">GET (₹)</th>
-                <th class="num">POs</th>
-                <th>Inspect</th>
-              </tr>
-            </thead>
-            <tbody id="tbodySlabHmr"></tbody>
-            <tfoot id="tfootSlabHmr"></tfoot>
-          </table>
+          <div class="table-box" style="max-height:520px; overflow-y:auto;">
+            <table class="clean-table">
+              <thead>
+                <tr>
+                  <th>Year</th>
+                  <th class="num">Run Hours</th>
+                  <th class="num">Parity Factor</th>
+                  <th>Cost / Hr (₹)</th>
+                  <th class="num">CAP Value (₹)</th>
+                  <th class="num">CAP Consumption (₹)</th>
+                  <th class="num">Net Variance</th>
+                </tr>
+              </thead>
+              <tbody id="tbodyYearwiseCap"></tbody>
+              <tfoot id="tfootYearwiseCap"></tfoot>
+            </table>
+          </div>
         </div>
       </div>
     </div>
@@ -1639,18 +1704,23 @@
           <div class="card-head">
             <div>
               <div class="card-title" id="fcOverallSlabTitle"><i class="fa-solid fa-chart-bar" style="color:var(--brand-blue);"></i> Fleet Overall Slab Breakdown — CAP, NON-CAP &amp; GET</div>
-              <div class="card-subtitle">Click <strong>any slab bar</strong> or <strong>slab row</strong> to open the Slab Side Panel with Spare Sub-Categories, Materials &amp; Benchmarked Life</div>
+              <div class="card-subtitle">Click <strong>any slab bar</strong> to open the Slab Side Panel with Spare Sub-Categories, Materials &amp; Benchmarked Life</div>
             </div>
-            <div class="segmented" id="fcOverallBarStylePills">
-              <button class="seg-btn active" data-fcbs="stacked">Stacked (CAP / Non-Cap / GET)</button>
-              <button class="seg-btn" data-fcbs="grouped">Grouped Bars</button>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <div class="segmented" id="fcOverallBarStylePills">
+                <button class="seg-btn active" data-fcbs="stacked">Stacked (CAP / Non-Cap / GET)</button>
+                <button class="seg-btn" data-fcbs="grouped">Grouped Bars</button>
+              </div>
+              <button class="btn btn-soft btn-sm sy-toggle-btn" id="btnToggleFcOverallTable" type="button" title="Toggle Slab Breakdown Table beside the bar graph">
+                <i class="fa-solid fa-table"></i> <span>Show Table</span>
+              </button>
             </div>
           </div>
-          <div class="grid-2">
-            <div class="chart-box-tall" style="height:320px;">
+          <div id="fcOverallSplit">
+            <div class="chart-box-tall" style="height:330px;">
               <canvas id="chartFcOverallSlab"></canvas>
             </div>
-            <div class="table-box" style="max-height:320px; overflow:auto;">
+            <div class="table-box" id="fcOverallTableWrap" style="display:none; max-height:330px; overflow:auto;">
               <table class="clean-table pl-compact-table">
                 <thead>
                   <tr>
@@ -1673,10 +1743,13 @@
         <div class="card">
           <div class="card-head">
             <div>
-              <div class="card-title" id="fcEquipCompareTitle"><i class="fa-solid fa-code-compare" style="color:#10b981;"></i> Equipment-Wise Slab Trend Comparison</div>
-              <div class="card-subtitle" id="fcEquipCompareSub">Compare slab-by-slab consumption trends across every machine inside the selected fleet</div>
+              <div class="card-title" id="fcEquipCompareTitle"><i class="fa-solid fa-code-compare" style="color:#10b981;"></i> Machine-to-Machine Slab Trend Comparison</div>
+              <div class="card-subtitle" id="fcEquipCompareSub">Compare slab-by-slab trends across machines, or pick a specific Slab to compare machines head-to-head — click any bar/point to open that machine's Slab Side Panel</div>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <select id="fcCompSlabFilter" class="pl-select" style="height:30px; font-size:11.5px; min-width:142px;" title="Compare across All Slabs (Trend) or filter to a specific Slab for head-to-head machine comparison">
+                <option value="ALL">All Slabs (Trend)</option>
+              </select>
               <div class="segmented" id="fcCompCatPills">
                 <button class="seg-btn active" data-fccc="ALL">Total</button>
                 <button class="seg-btn" data-fccc="Cap Consumption">CAP (FMC)</button>
@@ -1689,9 +1762,10 @@
               </div>
             </div>
           </div>
-          <div class="chart-box-tall" style="height:300px;">
+          <div class="chart-box-tall" style="height:310px;">
             <canvas id="chartFcEquipCompare"></canvas>
           </div>
+          <div class="fc-slab-pills" id="fcCompClickStrip" style="margin-top:8px;"></div>
         </div>
 
         <!-- CARD 3: INDIVIDUAL EQUIPMENT SLAB BREAKDOWN CARDS (CAP / NON-CAP / GET) -->
@@ -2384,12 +2458,12 @@
     </div>
   </aside>
 
-  <script src="data/dashboard_data.js?v=10.4"></script>
-  <script src="assets/js/core/app.js?v=10.4"></script>
-  <script src="assets/js/ai/ai_trend_planner.js?v=10.4"></script>
-  <script src="assets/js/ai/material_life_tracker.js?v=10.4"></script>
-  <script src="assets/js/ai/fleet_material_consumption.js?v=10.4"></script>
-  <script src="assets/js/ai/recon_query_engine.js?v=10.4"></script>
-  <script src="assets/js/ai/chatbot.js?v=10.4"></script>
+  <script src="data/dashboard_data.js?v=10.5"></script>
+  <script src="assets/js/core/app.js?v=10.5"></script>
+  <script src="assets/js/ai/ai_trend_planner.js?v=10.5"></script>
+  <script src="assets/js/ai/material_life_tracker.js?v=10.5"></script>
+  <script src="assets/js/ai/fleet_material_consumption.js?v=10.5"></script>
+  <script src="assets/js/ai/recon_query_engine.js?v=10.5"></script>
+  <script src="assets/js/ai/chatbot.js?v=10.5"></script>
 </body>
 </html>

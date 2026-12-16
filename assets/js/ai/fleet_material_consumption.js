@@ -34,6 +34,8 @@
     subTab: 'slabs',           // 'slabs' | 'benchmark' | 'procurement'
     // Sub-Tab 1 controls
     overallBarStyle: 'stacked', // 'stacked' | 'grouped'
+    showOverallTable: false,    // default graph-only full width
+    compSlab: 'ALL',            // 'ALL' (Trend) | 'SLAB 1'..'SLAB 9'
     compCat: 'ALL',             // 'ALL' | 'Cap Consumption' | 'NON-Cap Consumption' | 'GET'
     compType: 'line',           // 'line' | 'bar'
     // Sub-Tab 2 (Material Life Benchmarking Fleet x Slab)
@@ -322,6 +324,11 @@
       slEl.innerHTML = `<option value="ALL">All Slabs (${slabs[0] || 'SLAB 1'}–${slabs[slabs.length - 1] || 'SLAB 9'})</option>` +
         slabs.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
     }
+    const compSlEl = document.getElementById('fcCompSlabFilter');
+    if (compSlEl && compSlEl.options.length <= 1) {
+      compSlEl.innerHTML = `<option value="ALL">All Slabs (Trend)</option>` +
+        slabs.map(s => `<option value="${esc(s)}">Compare in ${esc(s)}</option>`).join('');
+    }
     const years = Array.from(new Set(cc.map(r => r.year).filter(Boolean))).sort((a, b) => yearNum(a) - yearNum(b));
     const yrEl = document.getElementById('fcYearFilter');
     if (yrEl && yrEl.options.length <= 1) {
@@ -337,7 +344,10 @@
 
     document.getElementById('fcTopSlabFilter')?.addEventListener('change', (e) => {
       fcState.slab = e.target.value;
+      fcState.compSlab = e.target.value;
       fcState.bmSlab = e.target.value;
+      const compSl = document.getElementById('fcCompSlabFilter');
+      if (compSl) compSl.value = fcState.compSlab;
       const bmSl = document.getElementById('fcBmSlabFilter');
       if (bmSl) bmSl.value = fcState.bmSlab;
       render();
@@ -352,6 +362,7 @@
     });
     document.getElementById('btnResetFcFilters')?.addEventListener('click', () => {
       fcState.slab = 'ALL';
+      fcState.compSlab = 'ALL';
       fcState.cohort = 'ALL';
       fcState.year = 'ALL';
       fcState.bmSlab = 'ALL';
@@ -363,7 +374,7 @@
       fcState.procSpendCat = 'ALL';
       fcState.procAction = 'ALL';
       fcState.procSearch = '';
-      ['fcTopSlabFilter', 'fcCohortFilter', 'fcYearFilter', 'fcBmSlabFilter', 'fcBmMcFilter', 'fcBmSubCatFilter', 'fcBmSpendCat', 'fcProcMcSelect', 'fcProcSpendCat', 'fcProcActionFilter'].forEach(id => {
+      ['fcTopSlabFilter', 'fcCompSlabFilter', 'fcCohortFilter', 'fcYearFilter', 'fcBmSlabFilter', 'fcBmMcFilter', 'fcBmSubCatFilter', 'fcBmSpendCat', 'fcProcMcSelect', 'fcProcSpendCat', 'fcProcActionFilter'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = 'ALL';
       });
@@ -414,6 +425,29 @@
         renderSlabsSubTab();
       });
     });
+
+    const btnToggleFcTbl = document.getElementById('btnToggleFcOverallTable');
+    if (btnToggleFcTbl) {
+      btnToggleFcTbl.addEventListener('click', () => {
+        fcState.showOverallTable = !fcState.showOverallTable;
+        const splitEl = document.getElementById('fcOverallSplit');
+        const tblWrap = document.getElementById('fcOverallTableWrap');
+        if (splitEl) splitEl.classList.toggle('grid-2', fcState.showOverallTable);
+        if (tblWrap) tblWrap.style.display = fcState.showOverallTable ? '' : 'none';
+        btnToggleFcTbl.classList.toggle('active', fcState.showOverallTable);
+        const sp = btnToggleFcTbl.querySelector('span');
+        if (sp) sp.textContent = fcState.showOverallTable ? 'Hide Table' : 'Show Table';
+        requestAnimationFrame(() => {
+          if (fcState.charts.overallSlab) fcState.charts.overallSlab.resize();
+        });
+      });
+    }
+
+    document.getElementById('fcCompSlabFilter')?.addEventListener('change', (e) => {
+      fcState.compSlab = e.target.value;
+      renderSlabsSubTab();
+    });
+
     document.querySelectorAll('#fcCompCatPills .seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         fcState.compCat = btn.getAttribute('data-fccc');
@@ -772,7 +806,9 @@
     }
 
     // CARD 2: EQUIPMENT-WISE SLAB TREND COMPARISON INSIDE SELECTED FLEET
-    renderEquipmentComparisonChart(poLines, slabRows.map(r => r.slab));
+    const allSlabPoLines = getScopedPoLines(null, null, true);
+    const allSlabList = Array.from(new Set(allSlabPoLines.map(r => r.slab))).sort((a, b) => slabNum(a) - slabNum(b));
+    renderEquipmentComparisonChart(allSlabPoLines, allSlabList);
 
     // CARD 3: INDIVIDUAL EQUIPMENT SLAB BREAKDOWN MINI-CARDS GRID
     renderIndividualEquipmentSlabCards(poLines, ywLines);
@@ -782,15 +818,143 @@
     const canvas = document.getElementById('chartFcEquipCompare');
     const titleEl = document.getElementById('fcEquipCompareTitle');
     const subEl = document.getElementById('fcEquipCompareSub');
+    const stripEl = document.getElementById('fcCompClickStrip');
+    const typePillsEl = document.getElementById('fcCompTypePills');
     if (!canvas || !window.Chart) return;
     if (fcState.charts.equipCompare) fcState.charts.equipCompare.destroy();
 
     const fleetMeta = getData().fleetMeta || [];
+    const isFleetCompare = fcState.fleet === 'ALL';
+    const pickedSlab = fcState.compSlab || 'ALL';
+
+    // Keep dropdown options synced with active slabs in current fleet/cohort
+    const compSlSel = document.getElementById('fcCompSlabFilter');
+    if (compSlSel) {
+      const prevVal = pickedSlab;
+      compSlSel.innerHTML = `<option value="ALL">All Slabs (Trend)</option>` +
+        allSlabs.map(s => `<option value="${esc(s)}">Compare in ${esc(s)}</option>`).join('');
+      if (prevVal !== 'ALL' && allSlabs.includes(prevVal)) {
+        compSlSel.value = prevVal;
+      } else {
+        compSlSel.value = 'ALL';
+        fcState.compSlab = 'ALL';
+      }
+    }
+
+    const activeSlab = fcState.compSlab || 'ALL';
+
+    // MODE B: SINGLE SLAB HEAD-TO-HEAD MACHINE COMPARISON (CAP / NON-CAP / GET)
+    if (activeSlab !== 'ALL') {
+      if (typePillsEl) typePillsEl.style.display = 'none';
+      const slabPo = poLines.filter(r => r.slab === activeSlab);
+      const catFiltered = fcState.compCat === 'ALL' ? slabPo : slabPo.filter(r => r.category === fcState.compCat);
+
+      const entityKeys = isFleetCompare
+        ? FLEET_ORDER.filter(eq => catFiltered.some(r => r.equipment === eq))
+        : fleetMeta
+          .filter(u => u.equipment === fcState.fleet && (fcState.cohort === 'ALL' || u.fleet_cohort === fcState.cohort))
+          .map(u => u.mc)
+          .filter(mc => catFiltered.some(r => r.mc === mc));
+
+      if (titleEl) {
+        titleEl.innerHTML = isFleetCompare
+          ? `<i class="fa-solid fa-code-compare" style="color:#10b981;"></i> Fleet-to-Fleet Comparison in ${esc(activeSlab)} — CAP, NON-CAP &amp; GET`
+          : `<i class="fa-solid fa-code-compare" style="color:#10b981;"></i> ${esc(fcState.fleet)} Machine-to-Machine Comparison in ${esc(activeSlab)}`;
+      }
+      if (subEl) {
+        subEl.textContent = isFleetCompare
+          ? `Direct ${activeSlab} comparison across fleets — click any fleet bar or pill below to open its ${activeSlab} Sub-Category & Materials Side Panel`
+          : `Head-to-head ${activeSlab} spend across every ${fcState.fleet} machine — click any machine bar to open that exact machine's ${activeSlab} Category, Sub-Category & Materials Side Panel`;
+      }
+
+      const labels = entityKeys.map(k => {
+        if (isFleetCompare) return k;
+        const u = fleetMeta.find(x => x.mc === k);
+        return `${k} (${u?.fleet_cohort === 'New Fleet' ? 'New' : 'Old'})`;
+      });
+
+      const sumCat = (key, cat) => Math.round(
+        slabPo
+          .filter(r => (isFleetCompare ? r.equipment === key : r.mc === key) && (!cat || r.category === cat))
+          .reduce((acc, r) => acc + (Number(r.total_consumption) || 0), 0)
+      );
+
+      let datasets = [];
+      let stacked = false;
+      if (fcState.compCat === 'ALL') {
+        stacked = true;
+        datasets = [
+          { label: 'CAP (FMC)', data: entityKeys.map(k => sumCat(k, 'Cap Consumption')), backgroundColor: 'rgba(29, 111, 242, 0.88)', borderRadius: 4 },
+          { label: 'NON-CAP', data: entityKeys.map(k => sumCat(k, 'NON-Cap Consumption')), backgroundColor: 'rgba(245, 158, 11, 0.88)', borderRadius: 4 },
+          { label: 'GET', data: entityKeys.map(k => sumCat(k, 'GET')), backgroundColor: 'rgba(239, 68, 68, 0.84)', borderRadius: 4 }
+        ];
+      } else {
+        const col = fcState.compCat === 'Cap Consumption'
+          ? 'rgba(29, 111, 242, 0.88)'
+          : (fcState.compCat === 'NON-Cap Consumption' ? 'rgba(245, 158, 11, 0.88)' : 'rgba(239, 68, 68, 0.84)');
+        datasets = [
+          { label: `${fcState.compCat} (${activeSlab})`, data: entityKeys.map(k => sumCat(k, fcState.compCat)), backgroundColor: col, borderRadius: 5, maxBarThickness: 54 }
+        ];
+      }
+
+      fcState.charts.equipCompare = new Chart(canvas.getContext('2d'), {
+        type: 'bar',
+        data: { labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          onClick: (_evt, els) => {
+            if (!els || !els.length) return;
+            const key = entityKeys[els[0].index];
+            if (!key) return;
+            if (isFleetCompare) openSlabDrawer(key, 'ALL', activeSlab);
+            else openSlabDrawer(fcState.fleet, key, activeSlab);
+          },
+          plugins: {
+            legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10.5, weight: 600 } } },
+            tooltip: {
+              callbacks: {
+                label: ctx => `${ctx.dataset.label}: ${fmtCur(ctx.raw)}`,
+                footer: () => `Click bar to inspect this machine's ${activeSlab} Category, Sub-Category & Materials in Side Panel`
+              }
+            }
+          },
+          scales: {
+            x: { stacked, grid: { display: false }, ticks: { font: { size: 10.5, weight: 700 } } },
+            y: { stacked, beginAtZero: true, grid: { color: gridColor() }, ticks: { callback: v => fmtCur(v), font: { size: 10 } } }
+          }
+        }
+      });
+
+      if (stripEl) {
+        stripEl.innerHTML =
+          `<span style="font-size:10.5px;font-weight:700;color:var(--text-muted);margin-right:4px;">Inspect ${esc(activeSlab)} Panel:</span>` +
+          entityKeys.map(k =>
+            `<button type="button" class="fc-slab-pill" data-comp-open="${esc(isFleetCompare ? k : fcState.fleet)}|${esc(isFleetCompare ? 'ALL' : k)}|${esc(activeSlab)}">${esc(k)}</button>`
+          ).join('') +
+          `<button type="button" class="fc-slab-pill active" id="btnCompBackTrend" style="margin-left:auto;"><i class="fa-solid fa-rotate-left"></i> All Slabs Trend</button>`;
+
+        stripEl.querySelectorAll('button[data-comp-open]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const [eq, mc, sl] = btn.getAttribute('data-comp-open').split('|');
+            openSlabDrawer(eq, mc, sl);
+          });
+        });
+        stripEl.querySelector('#btnCompBackTrend')?.addEventListener('click', () => {
+          fcState.compSlab = 'ALL';
+          if (compSlSel) compSlSel.value = 'ALL';
+          renderSlabsSubTab();
+        });
+      }
+      return;
+    }
+
+    // MODE A: ALL SLABS TREND COMPARISON ACROSS MACHINES (OR FLEETS WHEN ALL FLEET)
+    if (typePillsEl) typePillsEl.style.display = '';
     const catFiltered = fcState.compCat === 'ALL'
       ? poLines
       : poLines.filter(r => r.category === fcState.compCat);
 
-    const isFleetCompare = fcState.fleet === 'ALL';
     if (titleEl) {
       titleEl.innerHTML = isFleetCompare
         ? `<i class="fa-solid fa-code-compare" style="color:#10b981;"></i> Fleet-to-Fleet Slab Trend Comparison (Select a Fleet above to compare individual machines)`
@@ -798,11 +962,10 @@
     }
     if (subEl) {
       subEl.textContent = isFleetCompare
-        ? 'Compare SLAB 1–9 consumption curves across all 6 equipment fleets — click any Fleet pill above to compare individual Dumpers, Dozers or Loaders'
-        : `Direct slab-by-slab comparison across every individual ${fcState.fleet} machine (${fcState.compCat === 'ALL' ? 'Total Spend' : fcState.compCat})`;
+        ? 'Compare SLAB 1–9 consumption curves across all 6 fleets, or pick a Slab filter above — click any point/bar to open its Slab Side Panel'
+        : `Compare SLAB 1–9 trends across every ${fcState.fleet} machine (${fcState.compCat === 'ALL' ? 'Total Spend' : fcState.compCat}) — click any machine point/bar to open that machine's Slab Side Panel`;
     }
 
-    // Group series by Equipment Type (when ALL) or individual M/C (when specific Fleet selected)
     const seriesKeys = isFleetCompare
       ? FLEET_ORDER.filter(eq => catFiltered.some(r => r.equipment === eq))
       : fleetMeta
@@ -854,7 +1017,7 @@
           tooltip: {
             callbacks: {
               label: ctx => `${ctx.dataset.label}: ${fmtCur(ctx.raw)}`,
-              footer: () => 'Click any point/bar to open its Slab Sub-Category Side Panel'
+              footer: () => 'Click any point/bar to open that exact Machine + Slab Side Panel'
             }
           }
         },
@@ -864,6 +1027,21 @@
         }
       }
     });
+
+    if (stripEl) {
+      stripEl.innerHTML =
+        `<span style="font-size:10.5px;font-weight:700;color:var(--text-muted);margin-right:4px;">Quick Slab Compare:</span>` +
+        allSlabs.map(s =>
+          `<button type="button" class="fc-slab-pill" data-comp-pickslab="${esc(s)}">${esc(s)}</button>`
+        ).join('');
+      stripEl.querySelectorAll('button[data-comp-pickslab]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          fcState.compSlab = btn.getAttribute('data-comp-pickslab');
+          if (compSlSel) compSlSel.value = fcState.compSlab;
+          renderSlabsSubTab();
+        });
+      });
+    }
   }
 
   function renderIndividualEquipmentSlabCards(poLines, ywLines) {

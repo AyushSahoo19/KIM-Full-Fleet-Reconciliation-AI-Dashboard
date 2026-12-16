@@ -2673,7 +2673,13 @@ body.dark-mode .fc-subtab-btn:hover {
   display: flex;
 }
 
-/* Slab & Year Tab — Expanded Split Layout */
+/* Slab & Year Tab — Full-Width Default & Toggleable Split Layouts */
+.sy-top-full {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .sy-top-split {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.95fr);
@@ -2690,15 +2696,38 @@ body.dark-mode .fc-subtab-btn:hover {
   max-width: 100%;
 }
 
-.sy-top-split > *,
-.sy-sec3-split > * {
+.sy-hmr-life-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 14px;
   min-width: 0;
   max-width: 100%;
 }
 
+.sy-top-split > *,
+.sy-sec3-split > *,
+.sy-hmr-life-grid > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sy-toggle-btn {
+  height: 30px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sy-toggle-btn.active {
+  background: var(--brand-blue) !important;
+  color: #fff !important;
+  border-color: var(--brand-blue) !important;
+}
+
 @media (max-width: 1160px) {
   .sy-top-split,
-  .sy-sec3-split { grid-template-columns: minmax(0, 1fr); }
+  .sy-sec3-split,
+  .sy-hmr-life-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 1080px) {

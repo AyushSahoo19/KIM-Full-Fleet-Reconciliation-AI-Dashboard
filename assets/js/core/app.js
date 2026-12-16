@@ -45,6 +45,12 @@
     slabSubViz: 'bar',
     selectedSlabForUmc: 'ALL',
     selectedAnalyticsSubCat: 'ALL',
+    sySubTab: 'slabs',
+    showSlabCalcTable: false,
+    showHmrMatrix: false,
+    syHmrUnit: 'days',
+    syHmrSearch: '',
+    syHmrSelectedMaterial: null,
     tree1SelectedYear: null,
     tree1SelectedRate: null,
     tree2Mode: 'year',
@@ -2154,6 +2160,328 @@
         }).join('');
       }
     }
+
+    if (state.showHmrMatrix) {
+      renderSyHmrMaterialLife(cc);
+    }
+  }
+
+  // Searchable Material Life Breakdowns & Benchmarking Across Slabs (Days / Hours HMR)
+  function renderSyHmrMaterialLife(cc) {
+    const tbody = document.getElementById('tbodySyHmrLifeBench');
+    const canvas = document.getElementById('chartSyHmrLifeBench');
+    if (!tbody || !canvas) return;
+
+    const isDays = state.syHmrUnit === 'days';
+    const uShort = isDays ? 'Days' : 'HMR';
+    const uLong = isDays ? 'Days' : 'Hours (HMR)';
+
+    const colH = document.getElementById('syHmrColHigh');
+    const colA = document.getElementById('syHmrColAvg');
+    const colL = document.getElementById('syHmrColLow');
+    if (colH) colH.textContent = `High (${uShort})`;
+    if (colA) colA.textContent = `Avg (${uShort})`;
+    if (colL) colL.textContent = `Low (${uShort})`;
+
+    const mlMap = {};
+    (DATA.materialLife || []).forEach(m => { mlMap[m.material] = m; });
+
+    const dailyByMc = {};
+    (DATA.fleetMeta || []).forEach(u => {
+      dailyByMc[u.mc] = u.avg_daily_hrs > 0 ? u.avg_daily_hrs : 8.5;
+    });
+
+    // Group PO lines by material across slabs in current filtered scope
+    const matMap = {};
+    cc.forEach(r => {
+      if (!r.material || !r.slab || r.slab === 'Unassigned') return;
+      const k = r.material;
+      if (!matMap[k]) {
+        matMap[k] = {
+          material: k,
+          description: r.description || k,
+          subCat: r.sub_category || 'Maintenance Consumable',
+          mechCat: r.material_category || '',
+          slabs: new Set(),
+          spend: 0,
+          pos: 0,
+          rows: []
+        };
+      }
+      const g = matMap[k];
+      g.slabs.add(r.slab);
+      g.spend += (Number(r.total_consumption) || 0);
+      g.pos += 1;
+      g.rows.push(r);
+    });
+
+    const q = (state.syHmrSearch || '').trim().toLowerCase();
+    const matList = [];
+
+    Object.values(matMap).forEach(g => {
+      const ml = mlMap[g.material];
+      const slabsArr = [...g.slabs].sort((a, b) => slabSortKey(a) - slabSortKey(b));
+
+      if (q) {
+        const hay = `${g.material} ${g.description} ${g.subCat} ${g.mechCat} ${slabsArr.join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return;
+      }
+
+      // Compute observed replacement intervals per machine & attribute to slab
+      const byMc = {};
+      g.rows.forEach(r => {
+        if (r.effective_hmr > 0 && r.mc) {
+          (byMc[r.mc] = byMc[r.mc] || []).push(r);
+        }
+      });
+
+      const slabStats = {};
+      slabsArr.forEach(s => {
+        slabStats[s] = { slab: s, hmrs: [], days: [], spend: 0, pos: 0 };
+      });
+      g.rows.forEach(r => {
+        if (slabStats[r.slab]) {
+          slabStats[r.slab].spend += (Number(r.total_consumption) || 0);
+          slabStats[r.slab].pos += 1;
+        }
+      });
+
+      const allHmrs = [];
+      const allDays = [];
+
+      Object.entries(byMc).forEach(([mc, arr]) => {
+        arr.sort((a, b) => (a.effective_hmr - b.effective_hmr) || String(a.inv_date || '').localeCompare(String(b.inv_date || '')));
+        const evs = [];
+        arr.forEach(z => {
+          if (evs.length && (Math.abs(z.effective_hmr - evs[evs.length - 1].hmr) <= 35 || (z.inv_date && z.inv_date === evs[evs.length - 1].date))) {
+            evs[evs.length - 1].qty += Number(z.qty) || 0;
+          } else {
+            evs.push({ hmr: z.effective_hmr, date: z.inv_date || '', slab: z.slab, qty: Number(z.qty) || 0 });
+          }
+        });
+        const daily = dailyByMc[mc] || 8.5;
+        for (let i = 1; i < evs.length; i++) {
+          const dh = evs[i].hmr - evs[i - 1].hmr;
+          if (dh >= 50 && slabStats[evs[i].slab]) {
+            let dd = dh / daily;
+            if (evs[i].date && evs[i - 1].date) {
+              const ms = new Date(evs[i].date) - new Date(evs[i - 1].date);
+              if (ms > 0) dd = ms / 86400000;
+            }
+            slabStats[evs[i].slab].hmrs.push(dh);
+            slabStats[evs[i].slab].days.push(dd);
+            allHmrs.push(dh);
+            allDays.push(dd);
+          }
+        }
+      });
+
+      const fallbackAvgH = Number(ml?.avg_life_hmr) || 0;
+      const fallbackHighH = Number(ml?.max_life_hmr || fallbackAvgH) || 0;
+      const fallbackLowH = Number(ml?.min_life_hmr || fallbackAvgH) || 0;
+      const fallbackDaily = Number(ml?.avg_daily_hrs) || 8.5;
+      const fallbackAvgD = Number(ml?.avg_life_days) || (fallbackAvgH > 0 ? fallbackAvgH / fallbackDaily : 0);
+      const fallbackHighD = fallbackHighH > 0 ? Math.max(fallbackHighH / fallbackDaily, fallbackAvgD) : fallbackAvgD;
+      const fallbackLowD = fallbackLowH > 0 ? Math.min(fallbackLowH / fallbackDaily, fallbackAvgD) : fallbackAvgD;
+
+      const obsCount = allHmrs.length;
+      const avgHmr = obsCount ? allHmrs.reduce((a, b) => a + b, 0) / obsCount : fallbackAvgH;
+      const highHmr = obsCount ? Math.max(...allHmrs) : fallbackHighH;
+      const lowHmr = obsCount ? Math.min(...allHmrs) : fallbackLowH;
+      const avgDays = obsCount ? allDays.reduce((a, b) => a + b, 0) / obsCount : fallbackAvgD;
+      const highDays = obsCount ? Math.max(...allDays) : fallbackHighD;
+      const lowDays = obsCount ? Math.min(...allDays) : fallbackLowD;
+
+      if (avgHmr <= 0 && avgDays <= 0) return;
+
+      const perSlab = slabsArr.map(s => {
+        const st = slabStats[s];
+        const cnt = st.hmrs.length;
+        return {
+          slab: s,
+          observed: cnt > 0,
+          obsCount: cnt,
+          pos: st.pos,
+          spend: st.spend,
+          avgHmr: cnt ? st.hmrs.reduce((a, b) => a + b, 0) / cnt : avgHmr,
+          highHmr: cnt ? Math.max(...st.hmrs) : highHmr,
+          lowHmr: cnt ? Math.min(...st.hmrs) : lowHmr,
+          avgDays: cnt ? st.days.reduce((a, b) => a + b, 0) / cnt : avgDays,
+          highDays: cnt ? Math.max(...st.days) : highDays,
+          lowDays: cnt ? Math.min(...st.days) : lowDays
+        };
+      });
+
+      let peakSlab = slabsArr[0] || '—';
+      let bestSlabVal = -1;
+      perSlab.forEach(ps => {
+        const v = isDays ? ps.highDays : ps.highHmr;
+        if (ps.observed && v > bestSlabVal) {
+          bestSlabVal = v;
+          peakSlab = ps.slab;
+        }
+      });
+      if (bestSlabVal < 0 && perSlab.length) {
+        peakSlab = perSlab[perSlab.length - 1].slab;
+      }
+
+      matList.push({
+        material: g.material,
+        description: g.description,
+        subCat: g.subCat,
+        slabsArr,
+        perSlab,
+        obsCount,
+        spend: g.spend,
+        pos: g.pos,
+        highHmr, avgHmr, lowHmr,
+        highDays, avgDays, lowDays,
+        peakSlab
+      });
+    });
+
+    matList.sort((a, b) => (b.obsCount - a.obsCount) || (b.slabsArr.length - a.slabsArr.length) || (b.spend - a.spend));
+
+    const cntBadge = document.getElementById('syHmrMatCountBadge');
+    if (cntBadge) cntBadge.textContent = `${fmtNumber(matList.length)} Life-Tracked Materials`;
+
+    // Resolve single-material focus (explicit click OR search narrowed to 1 material)
+    let focusedMat = state.syHmrSelectedMaterial
+      ? matList.find(m => m.material === state.syHmrSelectedMaterial) || null
+      : null;
+    if (!focusedMat && q && matList.length === 1) {
+      focusedMat = matList[0];
+    }
+
+    const titleEl = document.getElementById('syHmrBenchTitle');
+    const subEl = document.getElementById('syHmrBenchSubtitle');
+    const backBtn = document.getElementById('btnSyHmrBackAll');
+    if (backBtn) backBtn.style.display = focusedMat ? 'inline-flex' : 'none';
+
+    const hiV = m => Math.round(isDays ? m.highDays : m.highHmr);
+    const avV = m => Math.round(isDays ? m.avgDays : m.avgHmr);
+    const loV = m => Math.round(isDays ? m.lowDays : m.lowHmr);
+
+    if (charts.syHmrLifeBench) charts.syHmrLifeBench.destroy();
+
+    if (focusedMat) {
+      if (titleEl) {
+        titleEl.innerHTML = `<i class="fa-solid fa-scale-balanced" style="color:#10b981;"></i> ${escHtml(focusedMat.material)} — Slab-by-Slab Life Breakdown (${uLong})`;
+      }
+      if (subEl) {
+        subEl.textContent = `${focusedMat.description} • Highest / Avg / Lowest life across ${focusedMat.perSlab.length} active slab(s) (${focusedMat.obsCount} observed replacement intervals)`;
+      }
+      const labels = focusedMat.perSlab.map(ps => ps.observed ? `${ps.slab} (${ps.obsCount}×)` : `${ps.slab} (Est)`);
+      charts.syHmrLifeBench = new Chart(canvas.getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            { label: `Highest Benchmark (${uShort})`, data: focusedMat.perSlab.map(hiV), backgroundColor: 'rgba(16, 185, 129, 0.88)', borderRadius: 4 },
+            { label: `Avg Life (${uShort})`, data: focusedMat.perSlab.map(avV), backgroundColor: 'rgba(29, 111, 242, 0.88)', borderRadius: 4 },
+            { label: `Lowest Life (${uShort})`, data: focusedMat.perSlab.map(loV), backgroundColor: 'rgba(239, 68, 68, 0.82)', borderRadius: 4 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10, weight: 600 } } },
+            tooltip: {
+              callbacks: {
+                label: (c) => `${c.dataset.label}: ${fmtNumber(c.raw)} ${uShort}`
+              }
+            }
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { font: { size: 10, weight: 700 } } },
+            y: { beginAtZero: true, grid: { color: gridColor() }, ticks: { callback: v => `${fmtNumber(v)} ${uShort}`, font: { size: 10 } } }
+          }
+        }
+      });
+    } else {
+      if (titleEl) {
+        titleEl.innerHTML = `<i class="fa-solid fa-scale-balanced" style="color:#10b981;"></i> Material Life Breakdown &amp; Benchmarking Across Slabs (${uLong})`;
+      }
+      if (subEl) {
+        subEl.textContent = q
+          ? `Showing ${matList.length} material(s) matching "${state.syHmrSearch}" — click any bar or row to inspect its SLAB 1–9 life breakdown`
+          : 'Top life-tracked materials — Highest vs. Average vs. Lowest life across slabs (click any bar or row to drill into SLAB 1–9)';
+      }
+      const top = matList.slice(0, 10);
+      charts.syHmrLifeBench = new Chart(canvas.getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: top.map(m => m.description.length > 18 ? m.description.slice(0, 18) + '…' : m.description),
+          datasets: [
+            { label: `Highest Benchmark (${uShort})`, data: top.map(hiV), backgroundColor: 'rgba(16, 185, 129, 0.88)', borderRadius: 4 },
+            { label: `Avg Life (${uShort})`, data: top.map(avV), backgroundColor: 'rgba(29, 111, 242, 0.88)', borderRadius: 4 },
+            { label: `Lowest Life (${uShort})`, data: top.map(loV), backgroundColor: 'rgba(239, 68, 68, 0.82)', borderRadius: 4 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          onClick: (_, els) => {
+            if (els && els.length > 0 && top[els[0].index]) {
+              state.syHmrSelectedMaterial = top[els[0].index].material;
+              renderSyHmrMaterialLife(getFilteredData().cc);
+            }
+          },
+          plugins: {
+            legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10, weight: 600 } } },
+            tooltip: {
+              callbacks: {
+                title: items => {
+                  const m = top[items[0].dataIndex];
+                  return m ? `${m.material} — ${m.description}` : '';
+                },
+                label: (c) => `${c.dataset.label}: ${fmtNumber(c.raw)} ${uShort}`,
+                footer: () => 'Click bar to inspect slab-by-slab (SLAB 1–9) life breakdown'
+              }
+            }
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { font: { size: 9.5, weight: 600 }, maxRotation: 30, minRotation: 14 } },
+            y: { beginAtZero: true, grid: { color: gridColor() }, ticks: { callback: v => `${fmtNumber(v)} ${uShort}`, font: { size: 10 } } }
+          }
+        }
+      });
+    }
+
+    // Populate Material Life Benchmarking Table
+    const rowsToShow = matList.slice(0, 60);
+    if (!rowsToShow.length) {
+      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:22px; color:var(--text-muted);">No life-tracked materials match "${escHtml(state.syHmrSearch)}".</td></tr>`;
+    } else {
+      tbody.innerHTML = rowsToShow.map(m => {
+        const isSel = focusedMat && focusedMat.material === m.material ? 'row-selected' : '';
+        const slabTxt = m.slabsArr.length <= 3
+          ? m.slabsArr.join(', ')
+          : `${m.slabsArr[0]}–${m.slabsArr[m.slabsArr.length - 1]} (${m.slabsArr.length})`;
+        return `
+          <tr class="clickable ${isSel}" data-syhmr-mat="${escHtml(m.material)}" title="Click to inspect ${escHtml(m.material)} life breakdown across slabs">
+            <td>
+              <strong style="font-size:11px;">${escHtml(m.material)}</strong>
+              <div style="max-width:175px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:var(--text-secondary);" title="${escHtml(m.description)}">${escHtml(m.description)}</div>
+            </td>
+            <td style="font-size:10px;color:var(--text-secondary);white-space:nowrap;">${escHtml(slabTxt)}</td>
+            <td class="num" style="white-space:nowrap;"><strong style="color:#059669;">${fmtNumber(hiV(m))}</strong></td>
+            <td class="num" style="white-space:nowrap;"><strong style="color:var(--brand-blue);">${fmtNumber(avV(m))}</strong></td>
+            <td class="num" style="white-space:nowrap;"><strong style="color:#dc2626;">${fmtNumber(loV(m))}</strong></td>
+            <td><span class="badge badge-blue" style="font-size:9.5px;padding:1px 6px;">${escHtml(m.peakSlab)}</span></td>
+          </tr>
+        `;
+      }).join('');
+
+      tbody.querySelectorAll('tr[data-syhmr-mat]').forEach(tr => {
+        tr.addEventListener('click', () => {
+          const mat = tr.getAttribute('data-syhmr-mat');
+          state.syHmrSelectedMaterial = state.syHmrSelectedMaterial === mat ? null : mat;
+          renderSyHmrMaterialLife(getFilteredData().cc);
+        });
+      });
+    }
   }
 
   window.__selectSlabForUmc = function (slab) {
@@ -2869,6 +3197,81 @@
       state.slabChartType = val;
       const d = getFilteredData();
       renderSlabColumns(d.yw, d.cc);
+    });
+
+    // Slab & Year Internal Sub-Tabs (Slab Analysis vs. Year-wise CAP Calculation)
+    document.querySelectorAll('#sySubTabs .fc-subtab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.sySubTab = btn.getAttribute('data-sysub') || 'slabs';
+        document.querySelectorAll('#sySubTabs .fc-subtab-btn').forEach(b => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('#view-analytics .fc-subpanel').forEach(p =>
+          p.classList.toggle('active', p.id === `sySub-${state.sySubTab}`)
+        );
+        if (state.sySubTab === 'slabs') {
+          requestAnimationFrame(() => {
+            if (charts.slabCols) charts.slabCols.resize();
+            if (charts.slabHoriz) charts.slabHoriz.resize();
+            if (charts.slabDonut) charts.slabDonut.resize();
+            if (charts.analyticsSlabSubCat) charts.analyticsSlabSubCat.resize();
+            if (charts.syHmrLifeBench) charts.syHmrLifeBench.resize();
+          });
+        }
+      });
+    });
+
+    // Toggle Slab-wise CAP & Net Value Calculation Table beside full-width Section 1 bar graph
+    const btnToggleSlabCalc = document.getElementById('btnToggleSlabCalcTable');
+    if (btnToggleSlabCalc) {
+      btnToggleSlabCalc.addEventListener('click', () => {
+        state.showSlabCalcTable = !state.showSlabCalcTable;
+        const gridEl = document.getElementById('sySlabTopGrid');
+        const wrapEl = document.getElementById('wrapSlabCalcTop');
+        if (gridEl) {
+          gridEl.classList.toggle('sy-top-split', state.showSlabCalcTable);
+          gridEl.classList.toggle('sy-top-full', !state.showSlabCalcTable);
+        }
+        if (wrapEl) wrapEl.style.display = state.showSlabCalcTable ? '' : 'none';
+        btnToggleSlabCalc.classList.toggle('active', state.showSlabCalcTable);
+        const spanEl = btnToggleSlabCalc.querySelector('span');
+        if (spanEl) spanEl.textContent = state.showSlabCalcTable ? 'Hide Table' : 'Calculation Table';
+        requestAnimationFrame(() => {
+          if (charts.slabCols) charts.slabCols.resize();
+        });
+      });
+    }
+
+    // Toggle Slab-wise HMR Interval Matrix & Material Life Benchmarking inside Section 2
+    const toggleSyHmrMatrix = (forceOpen = null) => {
+      state.showHmrMatrix = forceOpen !== null ? forceOpen : !state.showHmrMatrix;
+      const cardEl = document.getElementById('cardSyHmrMatrix');
+      const btnEl = document.getElementById('btnToggleHmrMatrix');
+      if (cardEl) cardEl.style.display = state.showHmrMatrix ? '' : 'none';
+      if (btnEl) btnEl.classList.toggle('active', state.showHmrMatrix);
+      if (state.showHmrMatrix) {
+        const d = getFilteredData();
+        renderSlabHmrTableAndUmc(d.yw, d.cc);
+        requestAnimationFrame(() => {
+          if (charts.syHmrLifeBench) charts.syHmrLifeBench.resize();
+        });
+      }
+    };
+    document.getElementById('btnToggleHmrMatrix')?.addEventListener('click', () => toggleSyHmrMatrix());
+    document.getElementById('btnCloseSyHmrMatrix')?.addEventListener('click', () => toggleSyHmrMatrix(false));
+
+    document.getElementById('syHmrMatSearch')?.addEventListener('input', (e) => {
+      state.syHmrSearch = e.target.value;
+      if (!state.syHmrSearch.trim()) state.syHmrSelectedMaterial = null;
+      renderSyHmrMaterialLife(getFilteredData().cc);
+    });
+
+    bindSegmented('syHmrUnitPills', 'data-syhu', (val) => {
+      state.syHmrUnit = val || 'days';
+      renderSyHmrMaterialLife(getFilteredData().cc);
+    });
+
+    document.getElementById('btnSyHmrBackAll')?.addEventListener('click', () => {
+      state.syHmrSelectedMaterial = null;
+      renderSyHmrMaterialLife(getFilteredData().cc);
     });
 
     bindSegmented('areaChartPills', 'data-metric', (val) => {
