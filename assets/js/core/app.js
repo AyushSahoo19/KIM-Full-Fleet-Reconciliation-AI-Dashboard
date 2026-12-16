@@ -44,6 +44,7 @@
     yearTableMode: 'summary',
     slabSubViz: 'bar',
     selectedSlabForUmc: 'ALL',
+    selectedAnalyticsSubCat: 'ALL',
     tree1SelectedYear: null,
     tree1SelectedRate: null,
     tree2Mode: 'year',
@@ -637,7 +638,6 @@
     renderSlabCapComparison(yw, cc);
     renderUnitComparisonAndSlabTrends(yw, cc);
     renderSlabColumns(yw, cc);
-    renderSmrArea(yw);
     renderYearwiseTable(yw, cc);
     renderSlabHorizontalAndDonut(cc);
     renderSlabHmrTableAndUmc(yw, cc);
@@ -1563,9 +1563,7 @@
         maintainAspectRatio: false,
         onClick: (_, els) => {
           if (els && els.length > 0) {
-            state.selectedSlabForUmc = slabs[els[0].index];
-            const d = getFilteredData();
-            renderSlabHmrTableAndUmc(d.yw, d.cc);
+            window.__selectSlabForUmc(slabs[els[0].index]);
           }
         },
         plugins: {
@@ -1587,6 +1585,55 @@
         }
       }
     });
+
+    // Render companion Selected-Fleet Slab CAP, Non-Cap & Net Value Calculation Table right beside the chart!
+    renderSlabCalcTopTable(rows);
+  }
+
+  function renderSlabCalcTopTable(rows) {
+    const tbody = document.getElementById('tbodySlabCalcTop');
+    const tfoot = document.getElementById('tfootSlabCalcTop');
+    const badge = document.getElementById('slabCalcScopeBadge');
+    if (!tbody || !tfoot) return;
+
+    if (badge) {
+      const scopeTxt = state.mc !== 'ALL'
+        ? `M/C ${state.mc}`
+        : (state.equipment !== 'ALL' ? `${state.equipment}` : 'All KIM Fleet');
+      badge.textContent = scopeTxt;
+    }
+
+    let totVal = 0, totCap = 0, totOther = 0;
+    tbody.innerHTML = rows.map(r => {
+      const otherSpend = (r.nonCap || 0) + (r.getSpend || 0);
+      const net = (r.capValue || 0) - (r.capCons || 0);
+      totVal += (r.capValue || 0);
+      totCap += (r.capCons || 0);
+      totOther += otherSpend;
+      const isSel = state.selectedSlabForUmc === r.key ? 'row-selected' : '';
+      const netCls = net >= 0 ? 'badge-green' : 'badge-red';
+      return `
+        <tr class="clickable ${isSel}" onclick="window.__selectSlabForUmc('${r.key}')" title="Click to inspect ${r.key} sub-categories &amp; materials below">
+          <td><strong>${r.key}</strong></td>
+          <td class="num">${fmtCurrency(r.capValue)}</td>
+          <td class="num"><strong>${fmtCurrency(r.capCons)}</strong></td>
+          <td class="num" title="Non-Cap: ${fmtCurrency(r.nonCap)} | GET: ${fmtCurrency(r.getSpend)}">${fmtCurrency(otherSpend)}</td>
+          <td class="num"><span class="badge ${netCls}">${fmtCurrency(net)}</span></td>
+        </tr>
+      `;
+    }).join('');
+
+    const totNet = totVal - totCap;
+    const totCls = totNet >= 0 ? 'badge-green' : 'badge-red';
+    tfoot.innerHTML = `
+      <tr class="clickable" onclick="window.__selectSlabForUmc('ALL')">
+        <td><strong>Total</strong></td>
+        <td class="num"><strong>${fmtCurrency(totVal)}</strong></td>
+        <td class="num"><strong>${fmtCurrency(totCap)}</strong></td>
+        <td class="num"><strong>${fmtCurrency(totOther)}</strong></td>
+        <td class="num"><span class="badge ${totCls}">${fmtCurrency(totNet)}</span></td>
+      </tr>
+    `;
   }
 
   // Monthly SMR & CAP Value Area Chart (Aggregated cleanly by Month across selected fleet)
@@ -1780,7 +1827,7 @@
     renderSidebarAndDecompTrees(d.yw, d.cc);
   };
 
-  // Horizontal Stacked Bar + Slab Donut
+  // Section 3 Left: Slab Distribution (ALL 3 Spare Categories: CAP, Non-Cap, GET) + Clickable Slab Selector
   function renderSlabHorizontalAndDonut(cc) {
     const ctxBar = document.getElementById('chartSlabHorizontalBar');
     const ctxDonut = document.getElementById('chartSlabDonut');
@@ -1799,49 +1846,66 @@
       slabMap[r.slab].total += r.total_consumption;
     });
 
+    const orderedSlabs = Object.keys(slabMap).sort((a, b) => slabSortKey(a) - slabSortKey(b));
     const sortedSlabs = Object.keys(slabMap).sort((a, b) => slabMap[b].total - slabMap[a].total);
-    const hasGet = sortedSlabs.some(s => slabMap[s].get > 0);
 
+    // Clickable slab pills right above the distribution chart
+    const pillsEl = document.getElementById('analyticsSlabPickPills');
+    if (pillsEl) {
+      pillsEl.innerHTML =
+        `<button type="button" class="fc-slab-pill ${state.selectedSlabForUmc === 'ALL' ? 'active' : ''}" onclick="window.__selectSlabForUmc('ALL')">All Slabs</button>` +
+        orderedSlabs.map(s =>
+          `<button type="button" class="fc-slab-pill ${state.selectedSlabForUmc === s ? 'active' : ''}" onclick="window.__selectSlabForUmc('${s}')">${s}</button>`
+        ).join('');
+    }
+
+    // Always include all 3 spare categories: CAP (FMC), Non-Cap, and GET
     charts.slabHoriz = new Chart(ctxBar, {
       type: 'bar',
       data: {
         labels: sortedSlabs,
         datasets: [
           {
-            label: 'Cap Consumption (FMC)',
+            label: 'CAP (FMC)',
             data: sortedSlabs.map(s => slabMap[s].cap),
-            backgroundColor: '#1d6ff2',
-            borderRadius: 5
+            backgroundColor: sortedSlabs.map(s => state.selectedSlabForUmc === s ? '#0b4fd1' : '#1d6ff2'),
+            borderRadius: 4
           },
           {
-            label: 'Non-Cap Spend',
+            label: 'Non-Cap',
             data: sortedSlabs.map(s => slabMap[s].nonCap),
-            backgroundColor: '#ef5350',
-            borderRadius: 5
-          },
-          ...(hasGet ? [{
-            label: 'GET Spend',
-            data: sortedSlabs.map(s => slabMap[s].get),
             backgroundColor: '#f59e0b',
-            borderRadius: 5
-          }] : [])
+            borderRadius: 4
+          },
+          {
+            label: 'GET',
+            data: sortedSlabs.map(s => slabMap[s].get),
+            backgroundColor: '#ef5350',
+            borderRadius: 4
+          }
         ]
       },
       options: {
         indexAxis: 'y',
         responsive: true,
         maintainAspectRatio: false,
+        onClick: (_, els) => {
+          if (els && els.length > 0) {
+            window.__selectSlabForUmc(sortedSlabs[els[0].index]);
+          }
+        },
         plugins: {
           legend: { position: 'top', align: 'end', labels: { usePointStyle: true, boxWidth: 7, font: { size: 11 } } },
           tooltip: {
             callbacks: {
-              label: (c) => `${c.dataset.label}: ${fmtCurrency(c.raw)} (₹${fmtIndianExact(c.raw)})`
+              label: (c) => `${c.dataset.label}: ${fmtCurrency(c.raw)} (₹${fmtIndianExact(c.raw)})`,
+              footer: () => 'Click bar to inspect sub-categories & materials on the right'
             }
           }
         },
         scales: {
           x: { stacked: true, border: { display: false }, ticks: { callback: (v) => fmtCurrency(v), font: { size: 10.5 } }, grid: { color: gridColor() } },
-          y: { stacked: true, border: { display: false }, grid: { display: false } }
+          y: { stacked: true, border: { display: false }, grid: { display: false }, ticks: { font: { size: 10.5, weight: 700 } } }
         }
       }
     });
@@ -1852,21 +1916,30 @@
       data: {
         labels: sortedSlabs,
         datasets: [{
-          data: sortedSlabs.map(s => slabMap[s].cap),
+          data: sortedSlabs.map(s => slabMap[s].total),
           backgroundColor: donutColors,
           borderWidth: 3,
           borderColor: surfaceColor(),
-          cutout: '64%'
+          cutout: '62%'
         }]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        onClick: (_, els) => {
+          if (els && els.length > 0) {
+            window.__selectSlabForUmc(sortedSlabs[els[0].index]);
+          }
+        },
         plugins: {
-          legend: { position: 'right', labels: { usePointStyle: true, boxWidth: 8, font: { size: 11.5 } } },
+          legend: { position: 'right', labels: { usePointStyle: true, boxWidth: 8, font: { size: 11 } } },
           tooltip: {
             callbacks: {
-              label: (c) => `${c.label}: ${fmtCurrency(c.raw)} (₹${fmtIndianExact(c.raw)})`
+              label: (c) => {
+                const s = sortedSlabs[c.dataIndex];
+                const d = slabMap[s];
+                return `${s}: ${fmtCurrency(d.total)} (CAP ${fmtCurrency(d.cap)} | NC ${fmtCurrency(d.nonCap)} | GET ${fmtCurrency(d.get)})`;
+              }
             }
           }
         }
@@ -1920,39 +1993,175 @@
 
     const umcRows = state.selectedSlabForUmc === 'ALL' ? cc : cc.filter(r => r.slab === state.selectedSlabForUmc);
 
-    document.getElementById('selectedSlabIndicator').textContent =
-      state.selectedSlabForUmc === 'ALL'
-        ? `All Active Slabs (${spanLabel})`
+    const indEl = document.getElementById('selectedSlabIndicator');
+    if (indEl) {
+      indEl.textContent = state.selectedSlabForUmc === 'ALL'
+        ? `All Slabs (${fmtNumber(umcRows.length)} POs)`
         : `${state.selectedSlabForUmc} (${fmtNumber(umcRows.length)} POs)`;
+    }
 
-    document.getElementById('umcPreviewTitle').textContent =
-      state.selectedSlabForUmc === 'ALL'
-        ? 'Top UMC / Material Numbers — All Slabs'
-        : `Top UMC / Material Numbers — ${state.selectedSlabForUmc}`;
+    const titleEl = document.getElementById('umcPreviewTitle');
+    if (titleEl) {
+      titleEl.textContent = state.selectedSlabForUmc === 'ALL'
+        ? 'Slab Breakdown — All Slabs'
+        : `Slab Breakdown — ${state.selectedSlabForUmc}`;
+    }
+
+    // Live Summary Chips (CAP, Non-Cap, GET, Total Spend)
+    const sCap = umcRows.filter(r => r.category === 'Cap Consumption').reduce((s, r) => s + r.total_consumption, 0);
+    const sNon = umcRows.filter(r => r.category === 'NON-Cap Consumption').reduce((s, r) => s + r.total_consumption, 0);
+    const sGet = umcRows.filter(r => r.category === 'GET').reduce((s, r) => s + r.total_consumption, 0);
+    const chipsEl = document.getElementById('analyticsSlabChips');
+    if (chipsEl) {
+      chipsEl.innerHTML = `
+        <span class="ml-mf-stat-chip">CAP: <strong style="color:var(--brand-blue);">${fmtCurrency(sCap)}</strong></span>
+        <span class="ml-mf-stat-chip">Non-Cap: <strong style="color:#d97706;">${fmtCurrency(sNon)}</strong></span>
+        <span class="ml-mf-stat-chip">GET: <strong style="color:#dc2626;">${fmtCurrency(sGet)}</strong></span>
+        <span class="ml-mf-stat-chip">Total: <strong>${fmtCurrency(sCap + sNon + sGet)}</strong></span>
+      `;
+    }
+
+    // Sub-Category Breakdown Bar Graph (Excel Spare Sub-Categories: Maintenance Consumable, Non OEM Spare, Operational Impact, GET / Wear Part)
+    const subCatColors = {
+      'Maintenance Consumable': 'rgba(29, 111, 242, 0.88)',
+      'Non OEM Spare':          'rgba(139, 92, 246, 0.88)',
+      'Operational Impact':     'rgba(245, 158, 11, 0.88)',
+      'GET / Wear Part':        'rgba(239, 68, 68, 0.85)'
+    };
+    const scMap = {};
+    umcRows.forEach(r => {
+      const sc = r.sub_category || 'Maintenance Consumable';
+      if (!scMap[sc]) scMap[sc] = { sc, spend: 0, pos: 0, umcs: new Set() };
+      scMap[sc].spend += r.total_consumption;
+      scMap[sc].pos += 1;
+      if (r.material) scMap[sc].umcs.add(r.material);
+    });
+    const scRows = Object.values(scMap).sort((a, b) => b.spend - a.spend);
+    if (state.selectedAnalyticsSubCat !== 'ALL' && !scMap[state.selectedAnalyticsSubCat]) {
+      state.selectedAnalyticsSubCat = 'ALL';
+    }
+
+    const resetScBtn = document.getElementById('btnAnalyticsResetSubCat');
+    if (resetScBtn) {
+      resetScBtn.style.display = state.selectedAnalyticsSubCat !== 'ALL' ? 'inline-flex' : 'none';
+      resetScBtn.onclick = () => {
+        state.selectedAnalyticsSubCat = 'ALL';
+        const d = getFilteredData();
+        renderSlabHmrTableAndUmc(d.yw, d.cc);
+      };
+    }
+
+    const scCanvas = document.getElementById('chartAnalyticsSlabSubCat');
+    if (scCanvas && window.Chart) {
+      if (charts.analyticsSlabSubCat) charts.analyticsSlabSubCat.destroy();
+      charts.analyticsSlabSubCat = new Chart(scCanvas.getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: scRows.map(r => `${r.sc} (${r.umcs.size})`),
+          datasets: [{
+            label: 'Sub-Category Spend (₹)',
+            data: scRows.map(r => Math.round(r.spend)),
+            backgroundColor: scRows.map(r =>
+              r.sc === state.selectedAnalyticsSubCat
+                ? '#0f172a'
+                : (subCatColors[r.sc] || 'rgba(29, 111, 242, 0.85)')
+            ),
+            borderRadius: 5,
+            maxBarThickness: 44
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          onClick: (_, els) => {
+            if (els && els.length > 0) {
+              const picked = scRows[els[0].index].sc;
+              state.selectedAnalyticsSubCat = state.selectedAnalyticsSubCat === picked ? 'ALL' : picked;
+              const d = getFilteredData();
+              renderSlabHmrTableAndUmc(d.yw, d.cc);
+            }
+          },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (c) => {
+                  const r = scRows[c.dataIndex];
+                  return `${r.sc}: ${fmtCurrency(r.spend)} • ${r.umcs.size} UMCs • ${r.pos} POs (Click to filter materials)`;
+                }
+              }
+            }
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { font: { size: 9.5, weight: 700 } } },
+            y: { beginAtZero: true, grid: { color: gridColor() }, ticks: { callback: v => fmtCurrency(v), font: { size: 9.5 }, maxTicksLimit: 5 } }
+          }
+        }
+      });
+    }
+
+    // Materials Consumed Side Table (filtered by clicked Slab & optional Sub-Category)
+    const matRows = state.selectedAnalyticsSubCat === 'ALL'
+      ? umcRows
+      : umcRows.filter(r => (r.sub_category || 'Maintenance Consumable') === state.selectedAnalyticsSubCat);
 
     const grouped = {};
-    umcRows.forEach(r => {
-      const key = `${r.slab}|${r.material}`;
-      if (!grouped[key]) grouped[key] = { slab: r.slab, material: r.material, description: r.description, qty: 0, total: 0 };
+    matRows.forEach(r => {
+      const key = r.material || 'UNKNOWN';
+      if (!grouped[key]) {
+        grouped[key] = {
+          material: key,
+          description: r.description || key,
+          subCat: r.sub_category || 'Maintenance Consumable',
+          category: r.category,
+          pos: 0,
+          qty: 0,
+          total: 0
+        };
+      }
+      grouped[key].pos += 1;
       grouped[key].qty += r.qty;
       grouped[key].total += r.total_consumption;
     });
 
-    const topUmc = Object.values(grouped).sort((a, b) => b.total - a.total).slice(0, 25);
-    document.getElementById('tbodySlabUmcQuick').innerHTML = topUmc.map(u => `
-      <tr>
-        <td><span class="badge badge-blue">${escHtml(u.slab)}</span></td>
-        <td><strong>${escHtml(u.material)}</strong></td>
-        <td>${escHtml(u.description)}</td>
-        <td class="num">${fmtNumber(u.qty)}</td>
-        <td class="num"><strong>₹${fmtIndianExact(u.total)}</strong></td>
-      </tr>
-    `).join('');
+    const topUmc = Object.values(grouped).sort((a, b) => b.total - a.total).slice(0, 40);
+    const umcTbody = document.getElementById('tbodySlabUmcQuick');
+    if (umcTbody) {
+      if (!topUmc.length) {
+        umcTbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:18px;color:var(--text-muted);">No materials found for this slab selection.</td></tr>`;
+      } else {
+        umcTbody.innerHTML = topUmc.map(u => {
+          const catBadge = u.category === 'GET' ? 'pl-act-order'
+            : (u.category === 'NON-Cap Consumption' ? 'pl-act-verify' : 'badge-blue');
+          const catLbl = u.category === 'Cap Consumption' ? 'CAP' : (u.category === 'NON-Cap Consumption' ? 'NON-CAP' : 'GET');
+          return `
+            <tr>
+              <td>
+                <strong style="font-size:11px;">${escHtml(u.material)}</strong>
+                <div style="max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:var(--text-secondary);" title="${escHtml(u.description)}">${escHtml(u.description)}</div>
+              </td>
+              <td>
+                <div style="font-size:10px;font-weight:700;">${escHtml(u.subCat)}</div>
+                <span class="badge ${catBadge}" style="font-size:8.5px;padding:0 5px;">${catLbl}</span>
+              </td>
+              <td class="num" style="white-space:nowrap;">
+                <strong>${u.pos} POs</strong>
+                <div style="font-size:9.5px;color:var(--text-muted);">Qty: ${fmtNumber(u.qty)}</div>
+              </td>
+              <td class="num" style="white-space:nowrap;"><strong style="color:var(--brand-blue);">${fmtCurrency(u.total)}</strong></td>
+            </tr>
+          `;
+        }).join('');
+      }
+    }
   }
 
   window.__selectSlabForUmc = function (slab) {
     state.selectedSlabForUmc = slab;
+    state.selectedAnalyticsSubCat = 'ALL';
     const d = getFilteredData();
+    renderSlabCalcTopTable(computeSlabReconciliation(d.yw, d.cc));
+    renderSlabHorizontalAndDonut(d.cc);
     renderSlabHmrTableAndUmc(d.yw, d.cc);
   };
 

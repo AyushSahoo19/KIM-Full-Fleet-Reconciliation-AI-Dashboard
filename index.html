@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=10.3" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=10.4" />
   <link rel="stylesheet" href="assets/css/chatbot.css?v=9.1" />
 </head>
 <body>
@@ -63,6 +63,9 @@
         <button class="tab-btn" data-view="analytics" title="Slab & Year Analysis">
           <i class="fa-solid fa-chart-column"></i> Slab &amp; Year
         </button>
+        <button class="tab-btn" data-view="fleet-consumption" title="Fleet-Wise Slab Breakdown, Life Benchmark & Next-Slab Procurement">
+          <i class="fa-solid fa-cubes-stacked"></i> Fleet Consumption
+        </button>
         <button class="tab-btn" data-view="decomposition" title="Decomposition Trees">
           <i class="fa-solid fa-diagram-project"></i> Decomposition
         </button>
@@ -77,9 +80,6 @@
         </button>
         <button class="tab-btn" data-view="material-life" title="Material / Spare Life Tracking (HMR & Days) & VMI Reorder Planner">
           <i class="fa-solid fa-heart-pulse"></i> Material Life
-        </button>
-        <button class="tab-btn" data-view="fleet-consumption" title="Fleet-Wise Material Consumption, Frequency Side Panel & Slab-Wise Breakdown">
-          <i class="fa-solid fa-cubes-stacked"></i> Fleet Consumption
         </button>
         <button class="tab-btn" data-view="all" title="Show all sections on one continuous page">
           <i class="fa-solid fa-layer-group"></i> Full Report
@@ -491,21 +491,21 @@
         </div>
       </div>
 
-      <!-- Charts Row -->
-      <div class="grid-2">
+      <!-- Expanded Slab-wise CAP & Non-Cap Consumption + Selected Fleet Calculation Side Table -->
+      <div class="sy-top-split">
         <div class="card">
           <div class="card-head">
             <div>
-              <div class="card-title">Slab-wise CAP &amp; Non-Cap Consumption</div>
-              <div class="card-subtitle">Click any bar to filter the UMC / Material list below</div>
+              <div class="card-title">Slab-wise CAP, Non-Cap &amp; GET Consumption</div>
+              <div class="card-subtitle">Click any slab bar to inspect its sub-category &amp; material breakdown below</div>
             </div>
             <div class="segmented" id="slabChartPills">
               <button class="seg-btn active" data-type="vs_cap">vs CAP Value</button>
-              <button class="seg-btn" data-type="grouped">Cap vs Non-Cap</button>
+              <button class="seg-btn" data-type="grouped">Cap / Non-Cap / GET</button>
               <button class="seg-btn" data-type="stacked">Stacked</button>
             </div>
           </div>
-          <div class="chart-box">
+          <div class="chart-box-tall" style="height:320px;">
             <canvas id="chartSlabColumns"></canvas>
           </div>
         </div>
@@ -513,17 +513,25 @@
         <div class="card">
           <div class="card-head">
             <div>
-              <div class="card-title">Monthly Fleet SMR &amp; CAP Value Curve</div>
-              <div class="card-subtitle" id="smrAreaSubtitle">Monthly operating logs aggregated across selected KIM fleet units (Oct 2015 – Oct 2026)</div>
+              <div class="card-title" id="slabCalcTableTitle">Slab-wise CAP &amp; Net Value Calculation</div>
+              <div class="card-subtitle" id="slabCalcTableSub">CAP Value vs. CAP Consumption, Non-Cap/GET &amp; Net Balance per slab</div>
             </div>
-            <div class="segmented" id="areaChartPills">
-              <button class="seg-btn active" data-metric="cap_value">CAP Value</button>
-              <button class="seg-btn" data-metric="end_smr">End SMR</button>
-              <button class="seg-btn" data-metric="run_hrs">Run Hrs</button>
-            </div>
+            <span class="badge badge-blue" id="slabCalcScopeBadge">All Fleet</span>
           </div>
-          <div class="chart-box">
-            <canvas id="chartSmrArea"></canvas>
+          <div class="table-box" style="max-height:320px; overflow-y:auto;">
+            <table class="clean-table pl-compact-table">
+              <thead>
+                <tr>
+                  <th>Slab</th>
+                  <th class="num">CAP Value</th>
+                  <th class="num">CAP Spend</th>
+                  <th class="num">Non-Cap + GET</th>
+                  <th class="num">Net Value</th>
+                </tr>
+              </thead>
+              <tbody id="tbodySlabCalcTop"></tbody>
+              <tfoot id="tfootSlabCalcTop"></tfoot>
+            </table>
           </div>
         </div>
       </div>
@@ -565,83 +573,100 @@
       </div>
 
       <div class="section-divider">
-        <span class="section-divider-label">Section 3 • HMR Interval Matrix, Slab Share &amp; Clickable UMC Explorer</span>
+        <span class="section-divider-label">Section 3 • Slab Distribution (CAP / Non-Cap / GET) &amp; Interactive Slab Breakdown</span>
         <span class="section-divider-line"></span>
       </div>
 
-      <!-- Section 3: HMR Interval Table + Slab Visuals -->
-      <div class="grid-2-weighted">
+      <!-- Section 3: Left = Slab Distribution (CAP, Non-Cap, GET) | Right = Clicked Slab Sub-Category Graph + Materials Table -->
+      <div class="sy-sec3-split">
+        <!-- LEFT: Slab Distribution including ALL 3 Spare Categories (CAP, Non-Cap, GET) -->
         <div class="card">
           <div class="card-head">
             <div>
-              <div class="card-title">Slab-wise HMR Interval Matrix</div>
-              <div class="card-subtitle">Select any slab row to inspect its top UMC / Material spares</div>
-            </div>
-            <span class="badge badge-blue" id="selectedSlabIndicator">All Slabs (0 – 30,000 HMR)</span>
-          </div>
-          <div class="table-box">
-            <table class="clean-table">
-              <thead>
-                <tr>
-                  <th>Slab</th>
-                  <th>HMR Interval</th>
-                  <th class="num">CAP Value (₹)</th>
-                  <th class="num">Cap Spend (₹)</th>
-                  <th class="num">Non-Cap (₹)</th>
-                  <th class="num">GET (₹)</th>
-                  <th class="num">POs</th>
-                  <th>Inspect</th>
-                </tr>
-              </thead>
-              <tbody id="tbodySlabHmr"></tbody>
-              <tfoot id="tfootSlabHmr"></tfoot>
-            </table>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <div class="card-title">Slab Distribution (Cap vs. Non-Cap)</div>
-              <div class="card-subtitle">Ranked horizontal breakdown &amp; proportional share</div>
+              <div class="card-title">Slab Distribution (CAP, Non-Cap &amp; GET)</div>
+              <div class="card-subtitle">Click any slab bar, donut slice, or pill to inspect sub-categories &amp; materials on the right</div>
             </div>
             <div class="segmented" id="slabSubVizPills">
               <button class="seg-btn active" data-subviz="bar">Stacked Bar</button>
               <button class="seg-btn" data-subviz="donut">Donut Share</button>
             </div>
           </div>
-          <div class="chart-box" id="wrapSlabBar">
+          <div class="fc-slab-pills" id="analyticsSlabPickPills"></div>
+          <div class="chart-box-tall" id="wrapSlabBar" style="height:350px;">
             <canvas id="chartSlabHorizontalBar"></canvas>
           </div>
-          <div class="chart-box" id="wrapSlabDonut" style="display:none;">
+          <div class="chart-box-tall" id="wrapSlabDonut" style="display:none; height:350px;">
             <canvas id="chartSlabDonut"></canvas>
+          </div>
+        </div>
+
+        <!-- RIGHT: Clicked Slab Breakdown (Sub-Category Bar Graph + Materials Table) -->
+        <div class="card" id="cardAnalyticsSlabBreakdown">
+          <div class="card-head">
+            <div>
+              <div class="card-title" id="umcPreviewTitle">Slab Breakdown — All Slabs</div>
+              <div class="card-subtitle" id="analyticsSlabBreakSub">Spare Sub-Category bar graph &amp; consumed materials for the selected slab</div>
+            </div>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <span class="badge badge-blue" id="selectedSlabIndicator">All Slabs</span>
+              <button class="btn btn-soft btn-sm" onclick="window.__selectSlabForUmc('ALL')" style="height:27px; font-size:11px;">
+                <i class="fa-solid fa-rotate-left"></i> All Slabs
+              </button>
+            </div>
+          </div>
+
+          <div class="ml-mf-summary-strip" id="analyticsSlabChips" style="margin-bottom:8px;"></div>
+
+          <div style="margin-bottom:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+              <span style="font-size:11.5px; font-weight:700; color:var(--text-primary);"><i class="fa-solid fa-chart-column" style="color:var(--brand-blue);"></i> Spare Sub-Category Breakdown (Click bar to filter materials)</span>
+              <button class="btn btn-soft btn-sm" id="btnAnalyticsResetSubCat" type="button" style="display:none; height:22px; padding:0 7px; font-size:10px;">All Sub-Categories</button>
+            </div>
+            <div class="fc-drawer-chart-box" style="height:175px;">
+              <canvas id="chartAnalyticsSlabSubCat"></canvas>
+            </div>
+          </div>
+
+          <div class="table-box" style="max-height:245px; overflow-y:auto;">
+            <table class="clean-table pl-compact-table">
+              <thead>
+                <tr>
+                  <th>UMC / Material</th>
+                  <th>Spare Sub-Category</th>
+                  <th class="num">POs / Qty</th>
+                  <th class="num">Spend (₹)</th>
+                </tr>
+              </thead>
+              <tbody id="tbodySlabUmcQuick"></tbody>
+            </table>
           </div>
         </div>
       </div>
 
-      <!-- Clickable UMC Material Drill-Down Card (Way Forward Feature #1) -->
+      <!-- Compact HMR Interval Reference Matrix -->
       <div class="card">
         <div class="card-head">
           <div>
-            <div class="card-title" id="umcPreviewTitle">Top UMC / Material Numbers — All Slabs</div>
-            <div class="card-subtitle">Click any Slab row above to filter high-value material numbers and descriptions</div>
+            <div class="card-title">Slab-wise HMR Interval Matrix</div>
+            <div class="card-subtitle">Click any slab row to inspect its sub-category graph &amp; materials above</div>
           </div>
-          <button class="btn btn-soft btn-sm" onclick="window.__selectSlabForUmc('ALL')">
-            <i class="fa-solid fa-rotate-left"></i> Show All Slabs
-          </button>
         </div>
-        <div class="table-box" style="max-height:280px; overflow-y:auto;">
-          <table class="clean-table">
+        <div class="table-box">
+          <table class="clean-table pl-compact-table">
             <thead>
               <tr>
                 <th>Slab</th>
-                <th>UMC / Material No.</th>
-                <th>Product Description</th>
-                <th class="num">Total Qty</th>
-                <th class="num">Total Consumption (₹)</th>
+                <th>HMR Interval</th>
+                <th class="num">CAP Value (₹)</th>
+                <th class="num">Cap Spend (₹)</th>
+                <th class="num">Non-Cap (₹)</th>
+                <th class="num">GET (₹)</th>
+                <th class="num">POs</th>
+                <th>Inspect</th>
               </tr>
             </thead>
-            <tbody id="tbodySlabUmcQuick"></tbody>
+            <tbody id="tbodySlabHmr"></tbody>
+            <tfoot id="tfootSlabHmr"></tfoot>
           </table>
         </div>
       </div>
@@ -1563,59 +1588,42 @@
          SLAB SUB-CATEGORY SIDE PANEL, LIFE BENCHMARKING & NEXT-SLAB PROCUREMENT
          ====================================================================== -->
     <div class="view-panel" id="view-fleet-consumption" data-view-panel="fleet-consumption">
-      <div class="section-heading">
-        <div>
-          <div class="section-eyebrow"><i class="fa-solid fa-layer-group"></i> Fleet &amp; Equipment Slab Intelligence • Sub-Category Side Panel • Life Benchmarking • Procurement Planning</div>
-          <h2 class="section-title">Fleet Slab Consumption, Life Benchmarking &amp; Procurement Planner</h2>
-          <p class="section-desc">Simple fleet-wise &amp; equipment-wise slab breakdown (CAP / NON-CAP / GET). Click <strong>any slab bar</strong> on a fleet or individual machine to inspect its Spare Sub-Categories, consumed materials, and High/Avg/Low life benchmarks in the side panel.</p>
-        </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-          <button class="btn btn-primary btn-sm" id="btnOpenFcDrawerQuick" type="button">
-            <i class="fa-solid fa-table-columns"></i> Open Slab Side Panel
-          </button>
-          <button class="btn btn-soft btn-sm" id="btnExportFcCsv" type="button">
-            <i class="fa-solid fa-file-csv"></i> Export CSV
-          </button>
-        </div>
-      </div>
-
-      <!-- Clean Fleet Pill Bar + Minimal Cohort / Year Controls -->
+      <!-- Minimal Clean Top Toolbar: Button Sub-Tabs + Slab / Year / Cohort Filters -->
       <div class="fc-top-bar">
-        <div class="fc-fleet-pills" id="fcFleetPills">
-          <button class="fc-fleet-pill active" data-fcf="ALL">All Fleets (21)</button>
-          <button class="fc-fleet-pill" data-fcf="DUMPER">DUMPER (10)</button>
-          <button class="fc-fleet-pill" data-fcf="TRACK DOZER">TRACK DOZER (4)</button>
-          <button class="fc-fleet-pill" data-fcf="WHEEL LOADER">WHEEL LOADER (3)</button>
-          <button class="fc-fleet-pill" data-fcf="WHEEL DOZER">WHEEL DOZER (1)</button>
-          <button class="fc-fleet-pill" data-fcf="GRADER">GRADER (1)</button>
-          <button class="fc-fleet-pill" data-fcf="WATER SPRINKLER">WATER SPRINKLER (2)</button>
+        <div class="fc-subtab-strip" id="fcSubTabs">
+          <button class="fc-subtab-btn active" data-fcsub="slabs">
+            <i class="fa-solid fa-chart-column"></i> Slab Breakdown
+          </button>
+          <button class="fc-subtab-btn" data-fcsub="benchmark">
+            <i class="fa-solid fa-scale-balanced"></i> Life Benchmark
+          </button>
+          <button class="fc-subtab-btn" data-fcsub="procurement">
+            <i class="fa-solid fa-cart-flatbed"></i> Procurement &amp; VMI
+          </button>
         </div>
-        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-          <select id="fcCohortFilter" class="pl-select" style="height:30px; font-size:11.5px;">
-            <option value="ALL">All Cohorts (Old + New)</option>
-            <option value="Old Fleet">Old Fleet (13 Units)</option>
-            <option value="New Fleet">New Fleet (8 Units)</option>
+
+        <div class="fc-filter-inline">
+          <select id="fcTopSlabFilter" class="pl-select" title="Filter by HMR Slab">
+            <option value="ALL">All Slabs</option>
           </select>
-          <select id="fcYearFilter" class="pl-select" style="height:30px; font-size:11.5px;">
+          <select id="fcYearFilter" class="pl-select" title="Filter by Operating Year">
             <option value="ALL">All Years</option>
           </select>
-          <button class="btn btn-soft btn-sm" id="btnResetFcFilters" type="button" style="height:30px; padding:0 9px;" title="Reset Fleet Consumption Filters">
+          <select id="fcCohortFilter" class="pl-select" title="Filter by Fleet Cohort">
+            <option value="ALL">All Cohorts (Old &amp; New)</option>
+            <option value="Old Fleet">Old Fleet (13)</option>
+            <option value="New Fleet">New Fleet (8)</option>
+          </select>
+          <button class="btn btn-soft btn-sm" id="btnResetFcFilters" type="button" style="height:30px; padding:0 9px;" title="Reset Filters">
             <i class="fa-solid fa-rotate-left"></i>
           </button>
+          <button class="btn btn-primary btn-sm" id="btnOpenFcDrawerQuick" type="button" style="height:30px;">
+            <i class="fa-solid fa-table-columns"></i> Slab Panel
+          </button>
+          <button class="btn btn-soft btn-sm" id="btnExportFcCsv" type="button" style="height:30px;" title="Export CSV">
+            <i class="fa-solid fa-file-csv"></i>
+          </button>
         </div>
-      </div>
-
-      <!-- 3 Clean Sub-Tabs inside Fleet Consumption -->
-      <div class="fc-subtab-strip" id="fcSubTabs">
-        <button class="fc-subtab-btn active" data-fcsub="slabs">
-          <i class="fa-solid fa-chart-column"></i> 1. Fleet &amp; Equipment Slab Breakdown
-        </button>
-        <button class="fc-subtab-btn" data-fcsub="benchmark">
-          <i class="fa-solid fa-scale-balanced"></i> 2. Material Life Benchmarking (High / Avg / Low)
-        </button>
-        <button class="fc-subtab-btn" data-fcsub="procurement">
-          <i class="fa-solid fa-cart-flatbed"></i> 3. Next-Slab Procurement &amp; VMI Plan
-        </button>
       </div>
 
       <!-- ==================================================================
@@ -1703,76 +1711,36 @@
            SUB-TAB 2: FLEET × SLAB MATERIAL LIFE BENCHMARKING (HIGH / AVG / LOW)
            ================================================================== -->
       <div class="fc-subpanel" id="fcSub-benchmark">
-        <div class="card" style="padding:14px 16px;">
-          <div class="ml-bar-filter-strip" style="margin-bottom:0; background:transparent; border:none; padding:0;">
-            <div>
-              <label for="fcBmSlabFilter">Particular Slab</label>
-              <select id="fcBmSlabFilter" class="pl-select">
-                <option value="ALL">All Slabs (SLAB 1–SLAB 9)</option>
-              </select>
-            </div>
-            <div>
-              <label for="fcBmMcFilter">Individual Equipment (M/C)</label>
-              <select id="fcBmMcFilter" class="pl-select">
-                <option value="ALL">All Units in Fleet</option>
-              </select>
-            </div>
-            <div>
-              <label for="fcBmSubGroup">Sub-Category Grouping</label>
-              <select id="fcBmSubGroup" class="pl-select">
-                <option value="excel" selected>Spare Sub-Category (Excel)</option>
-                <option value="mech">Component Group (12 Types)</option>
-              </select>
-            </div>
-            <div>
-              <label for="fcBmSubCatFilter">Spare Sub-Category</label>
-              <select id="fcBmSubCatFilter" class="pl-select">
-                <option value="ALL">All Sub-Categories</option>
-              </select>
-            </div>
-            <div>
-              <label for="fcBmSpendCat">Spend Type</label>
-              <select id="fcBmSpendCat" class="pl-select">
-                <option value="ALL">All (CAP + NON-CAP + GET)</option>
-                <option value="Cap Consumption">CAP (FMC)</option>
-                <option value="NON-Cap Consumption">NON-CAP</option>
-                <option value="GET">GET</option>
-              </select>
-            </div>
-            <div>
-              <label>Life Metric Unit</label>
-              <div class="segmented" id="fcBmUnitPills" style="width:100%;">
-                <button class="seg-btn active" data-fcbmu="days" style="flex:1;">Days</button>
-                <button class="seg-btn" data-fcbmu="hmr" style="flex:1;">Hours (HMR)</button>
-              </div>
-            </div>
-            <div>
-              <label for="fcBmSort">Sort Materials By</label>
-              <select id="fcBmSort" class="pl-select">
-                <option value="gap_desc">Widest Benchmark Gap (High–Low)</option>
-                <option value="high_desc">Highest Benchmark Life</option>
-                <option value="low_asc">Lowest Life (Fast Wear)</option>
-                <option value="spend_desc">Highest Slab Spend (₹)</option>
-              </select>
-            </div>
-            <div>
-              <label for="fcBmLimit">Materials in Chart</label>
-              <select id="fcBmLimit" class="pl-select">
-                <option value="12" selected>Top 12 Materials</option>
-                <option value="20">Top 20 Materials</option>
-                <option value="30">Top 30 Materials</option>
-              </select>
-            </div>
-            <div style="grid-column: span 2;">
-              <label for="fcBmSearch">Search Material / UMC</label>
-              <div style="display:flex; gap:6px;">
-                <input type="text" id="fcBmSearch" class="pl-select" style="flex:1; min-width:0;" placeholder="Filter UMC or description..." />
-                <button class="btn btn-soft btn-sm" id="btnExportFcBmCsv" type="button" style="height:31px; padding:0 9px;" title="Export Benchmark CSV">
-                  <i class="fa-solid fa-download"></i> CSV
-                </button>
-              </div>
-            </div>
+        <div class="fc-mini-filter-row">
+          <select id="fcBmSlabFilter" class="pl-select" title="Particular Slab">
+            <option value="ALL">All Slabs</option>
+          </select>
+          <select id="fcBmMcFilter" class="pl-select" title="Equipment Unit">
+            <option value="ALL">All Units</option>
+          </select>
+          <select id="fcBmSubCatFilter" class="pl-select" title="Spare Sub-Category">
+            <option value="ALL">All Sub-Categories</option>
+          </select>
+          <select id="fcBmSpendCat" class="pl-select" title="Spend Type">
+            <option value="ALL">CAP + Non-Cap + GET</option>
+            <option value="Cap Consumption">CAP (FMC)</option>
+            <option value="NON-Cap Consumption">NON-CAP</option>
+            <option value="GET">GET</option>
+          </select>
+          <select id="fcBmSort" class="pl-select" title="Sort">
+            <option value="gap_desc">Widest Gap</option>
+            <option value="high_desc">Highest Benchmark</option>
+            <option value="low_asc">Lowest Life</option>
+            <option value="spend_desc">Highest Spend</option>
+          </select>
+          <div class="segmented" id="fcBmUnitPills">
+            <button class="seg-btn active" data-fcbmu="days">Days</button>
+            <button class="seg-btn" data-fcbmu="hmr">HMR</button>
           </div>
+          <input type="text" id="fcBmSearch" class="pl-select" style="flex:1; min-width:150px;" placeholder="Search UMC or part..." />
+          <button class="btn btn-soft btn-sm" id="btnExportFcBmCsv" type="button" style="height:30px; padding:0 9px;" title="Export Benchmark CSV">
+            <i class="fa-solid fa-download"></i> CSV
+          </button>
         </div>
 
         <div class="ml-mf-summary-strip" id="fcBmSummaryChips"></div>
@@ -1825,43 +1793,27 @@
            (DRIVEN BY PREVIOUS SLAB TRENDS & PEER EQUIPMENT CONSUMPTION)
            ================================================================== -->
       <div class="fc-subpanel" id="fcSub-procurement">
-        <div class="card" style="padding:14px 16px;">
-          <div class="ml-bar-filter-strip" style="margin-bottom:0; background:transparent; border:none; padding:0;">
-            <div>
-              <label for="fcProcMcSelect">Target Machine (or Fleet)</label>
-              <select id="fcProcMcSelect" class="pl-select">
-                <option value="ALL">All Active Units in Fleet</option>
-              </select>
-            </div>
-            <div>
-              <label for="fcProcSpendCat">Spend Category</label>
-              <select id="fcProcSpendCat" class="pl-select">
-                <option value="ALL">All (CAP + NON-CAP + GET)</option>
-                <option value="Cap Consumption">CAP (FMC) Only</option>
-                <option value="NON-Cap Consumption">NON-CAP Only</option>
-                <option value="GET">GET Only</option>
-              </select>
-            </div>
-            <div>
-              <label for="fcProcActionFilter">VMI Procurement Status</label>
-              <select id="fcProcActionFilter" class="pl-select">
-                <option value="ALL">All Planned Materials</option>
-                <option value="ORDER NOW">ORDER NOW (VMI Deficit)</option>
-                <option value="PLAN REORDER">PLAN REORDER (Low Buffer)</option>
-                <option value="VERIFY STOCK">VERIFY STOCK (Unmapped)</option>
-                <option value="IN STOCK">IN STOCK (Ready)</option>
-              </select>
-            </div>
-            <div style="grid-column: span 2;">
-              <label for="fcProcSearch">Search Planned UMC / Part</label>
-              <div style="display:flex; gap:6px;">
-                <input type="text" id="fcProcSearch" class="pl-select" style="flex:1; min-width:0;" placeholder="Search material, sub-category, or basis..." />
-                <button class="btn btn-primary btn-sm" id="btnExportFcProcCsv" type="button" style="height:31px; padding:0 10px;">
-                  <i class="fa-solid fa-file-csv"></i> Export Plan
-                </button>
-              </div>
-            </div>
-          </div>
+        <div class="fc-mini-filter-row">
+          <select id="fcProcMcSelect" class="pl-select" title="Target Machine">
+            <option value="ALL">All Active Units</option>
+          </select>
+          <select id="fcProcSpendCat" class="pl-select" title="Spend Category">
+            <option value="ALL">CAP + Non-Cap + GET</option>
+            <option value="Cap Consumption">CAP (FMC)</option>
+            <option value="NON-Cap Consumption">NON-CAP</option>
+            <option value="GET">GET</option>
+          </select>
+          <select id="fcProcActionFilter" class="pl-select" title="VMI Status">
+            <option value="ALL">All VMI Status</option>
+            <option value="ORDER NOW">ORDER NOW (Deficit)</option>
+            <option value="PLAN REORDER">PLAN REORDER</option>
+            <option value="VERIFY STOCK">VERIFY STOCK</option>
+            <option value="IN STOCK">IN STOCK</option>
+          </select>
+          <input type="text" id="fcProcSearch" class="pl-select" style="flex:1; min-width:160px;" placeholder="Search planned UMC or part..." />
+          <button class="btn btn-primary btn-sm" id="btnExportFcProcCsv" type="button" style="height:30px; padding:0 10px;">
+            <i class="fa-solid fa-file-csv"></i> Export Plan
+          </button>
         </div>
 
         <!-- 4 Procurement Planning KPIs -->
@@ -1971,16 +1923,16 @@
       </div>
     </div>
 
-    <!-- 3 Clean Tabs inside Slab Side Panel -->
+    <!-- 3 Minimal Button Tabs inside Slab Side Panel -->
     <div class="fc-sd-tabs" id="fcSdTabs">
       <button class="fc-sd-tab active" data-fcsdt="subcat">
-        <i class="fa-solid fa-sitemap"></i> 1. Spare Sub-Category &amp; Materials
+        <i class="fa-solid fa-sitemap"></i> Sub-Category &amp; Materials
       </button>
       <button class="fc-sd-tab" data-fcsdt="benchmark">
-        <i class="fa-solid fa-scale-balanced"></i> 2. Life Benchmark (High / Avg / Low)
+        <i class="fa-solid fa-scale-balanced"></i> Life Benchmark
       </button>
       <button class="fc-sd-tab" data-fcsdt="mat-slabs">
-        <i class="fa-solid fa-chart-column"></i> 3. Material Life by Slab
+        <i class="fa-solid fa-chart-column"></i> Material Life by Slab
       </button>
     </div>
 
@@ -2432,12 +2384,12 @@
     </div>
   </aside>
 
-  <script src="data/dashboard_data.js?v=10.3"></script>
-  <script src="assets/js/core/app.js?v=10.3"></script>
-  <script src="assets/js/ai/ai_trend_planner.js?v=10.3"></script>
-  <script src="assets/js/ai/material_life_tracker.js?v=10.3"></script>
-  <script src="assets/js/ai/fleet_material_consumption.js?v=10.3"></script>
-  <script src="assets/js/ai/recon_query_engine.js?v=10.3"></script>
-  <script src="assets/js/ai/chatbot.js?v=10.3"></script>
+  <script src="data/dashboard_data.js?v=10.4"></script>
+  <script src="assets/js/core/app.js?v=10.4"></script>
+  <script src="assets/js/ai/ai_trend_planner.js?v=10.4"></script>
+  <script src="assets/js/ai/material_life_tracker.js?v=10.4"></script>
+  <script src="assets/js/ai/fleet_material_consumption.js?v=10.4"></script>
+  <script src="assets/js/ai/recon_query_engine.js?v=10.4"></script>
+  <script src="assets/js/ai/chatbot.js?v=10.4"></script>
 </body>
 </html>

@@ -25,10 +25,12 @@
     dashEquipment: 'ALL',
     dashMc: 'ALL',
     dashYear: 'ALL',
-    // Clean top bar filters
-    fleet: 'ALL',              // 'ALL' | 'DUMPER' | ...
+    dashSlab: 'ALL',
+    // Clean top bar filters (Fleet controlled by global top equipment bar)
+    fleet: 'ALL',              // synced from top global equipment bar
     cohort: 'ALL',             // 'ALL' | 'Old Fleet' | 'New Fleet'
     year: 'ALL',               // 'ALL' | 'YEAR 1'..'YEAR 12'
+    slab: 'ALL',               // 'ALL' | 'SLAB 1'..'SLAB 9'
     subTab: 'slabs',           // 'slabs' | 'benchmark' | 'procurement'
     // Sub-Tab 1 controls
     overallBarStyle: 'stacked', // 'stacked' | 'grouped'
@@ -253,7 +255,7 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function getScopedPoLines(fleetOverride = null, mcOverride = null) {
+  function getScopedPoLines(fleetOverride = null, mcOverride = null, ignoreTopSlab = false) {
     const cc = getData().capConsumption || [];
     const targetFleet = fleetOverride !== null ? fleetOverride : fcState.fleet;
     const targetMc = mcOverride !== null ? mcOverride : fcState.dashMc;
@@ -264,11 +266,12 @@
       if (targetMc !== 'ALL' && r.mc !== targetMc) return false;
       if (fcState.cohort !== 'ALL' && r.fleet_cohort !== fcState.cohort) return false;
       if (fcState.year !== 'ALL' && r.year !== fcState.year) return false;
+      if (!ignoreTopSlab && fcState.slab !== 'ALL' && r.slab !== fcState.slab) return false;
       return true;
     });
   }
 
-  function getScopedYwLines(fleetOverride = null, mcOverride = null) {
+  function getScopedYwLines(fleetOverride = null, mcOverride = null, ignoreTopSlab = false) {
     const yw = getData().yearwiseCapValue || [];
     const targetFleet = fleetOverride !== null ? fleetOverride : fcState.fleet;
     const targetMc = mcOverride !== null ? mcOverride : fcState.dashMc;
@@ -278,6 +281,7 @@
       if (targetMc !== 'ALL' && r.mc !== targetMc) return false;
       if (fcState.cohort !== 'ALL' && r.fleet_cohort !== fcState.cohort) return false;
       if (fcState.year !== 'ALL' && r.year !== fcState.year) return false;
+      if (!ignoreTopSlab && fcState.slab !== 'ALL' && r.slab !== fcState.slab) return false;
       return true;
     });
   }
@@ -312,6 +316,12 @@
 
   function populateStaticDropdowns() {
     const cc = getData().capConsumption || [];
+    const slabs = Array.from(new Set(cc.map(r => r.slab).filter(s => s && s !== 'Unassigned'))).sort((a, b) => slabNum(a) - slabNum(b));
+    const slEl = document.getElementById('fcTopSlabFilter');
+    if (slEl && slEl.options.length <= 1) {
+      slEl.innerHTML = `<option value="ALL">All Slabs (${slabs[0] || 'SLAB 1'}–${slabs[slabs.length - 1] || 'SLAB 9'})</option>` +
+        slabs.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+    }
     const years = Array.from(new Set(cc.map(r => r.year).filter(Boolean))).sort((a, b) => yearNum(a) - yearNum(b));
     const yrEl = document.getElementById('fcYearFilter');
     if (yrEl && yrEl.options.length <= 1) {
@@ -325,17 +335,13 @@
     fcState.initialized = true;
     populateStaticDropdowns();
 
-    // Fleet Pill Strip
-    document.querySelectorAll('#fcFleetPills .fc-fleet-pill').forEach(btn => {
-      btn.addEventListener('click', () => {
-        fcState.fleet = btn.getAttribute('data-fcf');
-        fcState.bmMc = 'ALL';
-        fcState.procMc = 'ALL';
-        document.querySelectorAll('#fcFleetPills .fc-fleet-pill').forEach(b => b.classList.toggle('active', b === btn));
-        render();
-      });
+    document.getElementById('fcTopSlabFilter')?.addEventListener('change', (e) => {
+      fcState.slab = e.target.value;
+      fcState.bmSlab = e.target.value;
+      const bmSl = document.getElementById('fcBmSlabFilter');
+      if (bmSl) bmSl.value = fcState.bmSlab;
+      render();
     });
-
     document.getElementById('fcCohortFilter')?.addEventListener('change', (e) => {
       fcState.cohort = e.target.value;
       render();
@@ -345,7 +351,7 @@
       render();
     });
     document.getElementById('btnResetFcFilters')?.addEventListener('click', () => {
-      fcState.fleet = 'ALL';
+      fcState.slab = 'ALL';
       fcState.cohort = 'ALL';
       fcState.year = 'ALL';
       fcState.bmSlab = 'ALL';
@@ -357,8 +363,7 @@
       fcState.procSpendCat = 'ALL';
       fcState.procAction = 'ALL';
       fcState.procSearch = '';
-      document.querySelectorAll('#fcFleetPills .fc-fleet-pill').forEach(b => b.classList.toggle('active', b.getAttribute('data-fcf') === 'ALL'));
-      ['fcCohortFilter', 'fcYearFilter', 'fcBmSlabFilter', 'fcBmMcFilter', 'fcBmSubCatFilter', 'fcBmSpendCat', 'fcProcMcSelect', 'fcProcSpendCat', 'fcProcActionFilter'].forEach(id => {
+      ['fcTopSlabFilter', 'fcCohortFilter', 'fcYearFilter', 'fcBmSlabFilter', 'fcBmMcFilter', 'fcBmSubCatFilter', 'fcBmSpendCat', 'fcProcMcSelect', 'fcProcSpendCat', 'fcProcActionFilter'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = 'ALL';
       });
@@ -2001,7 +2006,7 @@
   // SUB-TAB 2: ALL MATERIALS LIFE BENCHMARKING ACROSS FLEET × SLAB
   // ==========================================================================
   function renderBenchmarkSubTab() {
-    const baseLines = getScopedPoLines();
+    const baseLines = getScopedPoLines(null, null, true);
     const fleetMeta = (getData().fleetMeta || []).filter(u =>
       (fcState.fleet === 'ALL' || u.equipment === fcState.fleet) &&
       (fcState.cohort === 'ALL' || u.fleet_cohort === fcState.cohort)
@@ -2459,7 +2464,7 @@
     }
 
     // Previous Slabs -> Upcoming Slab Forecast Chart
-    const histLines = getScopedPoLines(fcState.fleet, fcState.procMc === 'ALL' ? 'ALL' : fcState.procMc);
+    const histLines = getScopedPoLines(fcState.fleet, fcState.procMc === 'ALL' ? 'ALL' : fcState.procMc, true);
     const histSlabs = aggregateBySlab(histLines, []);
     const nextBadge = document.getElementById('fcProcNextSlabBadge');
     if (nextBadge) nextBadge.textContent = `Forecast: ${dominantNextSlab} (Pred)`;
@@ -2602,6 +2607,7 @@
     const prevEquip = fcState.dashEquipment;
     const prevCohort = fcState.dashCohort;
     const prevYear = fcState.dashYear;
+    const prevSlab = fcState.dashSlab;
 
     fcState.currencyMode = dashState.currencyMode || 'M';
     fcState.darkMode = Boolean(dashState.darkMode);
@@ -2609,12 +2615,12 @@
     fcState.dashEquipment = dashState.equipment || 'ALL';
     fcState.dashMc = dashState.mc || 'ALL';
     fcState.dashYear = dashState.year || 'ALL';
+    fcState.dashSlab = dashState.slab || 'ALL';
 
     if (fcState.dashEquipment !== prevEquip) {
       fcState.fleet = fcState.dashEquipment;
-      document.querySelectorAll('#fcFleetPills .fc-fleet-pill').forEach(b =>
-        b.classList.toggle('active', b.getAttribute('data-fcf') === fcState.fleet)
-      );
+      fcState.bmMc = 'ALL';
+      fcState.procMc = 'ALL';
     }
     if (fcState.dashCohort !== prevCohort) {
       fcState.cohort = fcState.dashCohort;
@@ -2625,6 +2631,12 @@
       fcState.year = fcState.dashYear;
       const yEl = document.getElementById('fcYearFilter');
       if (yEl) yEl.value = fcState.year;
+    }
+    if (fcState.dashSlab !== prevSlab) {
+      fcState.slab = fcState.dashSlab;
+      fcState.bmSlab = fcState.dashSlab;
+      const slEl = document.getElementById('fcTopSlabFilter');
+      if (slEl) slEl.value = fcState.slab;
     }
 
     if (dashState.activeView === 'fleet-consumption' || dashState.activeView === 'all') {
