@@ -35,6 +35,7 @@
     // Sub-Tab 1 controls
     overallBarStyle: 'stacked', // 'stacked' | 'grouped'
     showOverallTable: false,    // default graph-only full width
+    overallMc: 'ALL',           // 'ALL' (Fleet Overall) | specific M/C inside selected fleet
     compSlab: 'ALL',            // 'ALL' (Trend) | 'SLAB 1'..'SLAB 9'
     compCat: 'ALL',             // 'ALL' | 'Cap Consumption' | 'NON-Cap Consumption' | 'GET'
     compType: 'line',           // 'line' | 'bar'
@@ -362,6 +363,7 @@
     });
     document.getElementById('btnResetFcFilters')?.addEventListener('click', () => {
       fcState.slab = 'ALL';
+      fcState.overallMc = 'ALL';
       fcState.compSlab = 'ALL';
       fcState.cohort = 'ALL';
       fcState.year = 'ALL';
@@ -715,35 +717,108 @@
       `;
     }
 
-    // Export cache
-    fcState.lastSlabCsvRows = slabRows.map(r => [
-      fleetName, r.slab, r.mcs.size, r.cap.toFixed(2), r.nonCap.toFixed(2), r.get.toFixed(2),
+    // CARD 1: FLEET OVERALL / MACHINE-WISE SLAB BREAKDOWN (CAP / NON-CAP / GET)
+    const fleetMachines = (getData().fleetMeta || []).filter(u => {
+      if (fcState.fleet !== 'ALL' && u.equipment !== fcState.fleet) return false;
+      if (fcState.cohort !== 'ALL' && u.fleet_cohort !== fcState.cohort) return false;
+      if (fcState.dashMc !== 'ALL' && u.mc !== fcState.dashMc) return false;
+      return true;
+    });
+
+    if (fcState.dashMc !== 'ALL') {
+      fcState.overallMc = fcState.dashMc;
+    } else if (fcState.overallMc !== 'ALL' && !fleetMachines.some(u => u.mc === fcState.overallMc)) {
+      fcState.overallMc = 'ALL';
+    }
+
+    const activeMc = fcState.overallMc || 'ALL';
+    const selUnit = activeMc !== 'ALL' ? fleetMachines.find(u => u.mc === activeMc) : null;
+    const eqShortMap = {
+      'DUMPER': 'DMP',
+      'TRACK DOZER': 'TDZ',
+      'WHEEL LOADER': 'WLD',
+      'WHEEL DOZER': 'WDZ',
+      'GRADER': 'GRD',
+      'WATER SPRINKLER': 'SPK'
+    };
+
+    const mcTabsEl = document.getElementById('fcOverallMcTabs');
+    if (mcTabsEl) {
+      const allLbl = fcState.fleet === 'ALL'
+        ? `All Fleet (${fleetMachines.length})`
+        : `All ${fcState.fleet} (${fleetMachines.length})`;
+      const showAllTab = fcState.dashMc === 'ALL';
+      mcTabsEl.innerHTML =
+        `<span class="fc-mc-tabs-label"><i class="fa-solid fa-truck-monster"></i> Machines:</span>` +
+        (showAllTab
+          ? `<button type="button" class="fc-mc-tab ${activeMc === 'ALL' ? 'active' : ''}" data-fcmc="ALL">${esc(allLbl)}</button>`
+          : '') +
+        fleetMachines.map(u => {
+          const isNew = u.fleet_cohort === 'New Fleet';
+          const isRet = u.mc === '60243';
+          const tagTxt = isRet ? 'Ret.' : (isNew ? 'New' : 'Old');
+          const tagCls = isNew ? 'fc-mc-tag fc-mc-tag-new' : 'fc-mc-tag';
+          const eqPrefix = fcState.fleet === 'ALL' ? `<span style="opacity:0.75;font-size:9.5px;">${eqShortMap[u.equipment] || u.equipment}</span> ` : '';
+          const tip = `${u.mc} • ${u.equipment} (${u.model}) • ${u.fleet_cohort} • Cust No: ${u.cust_no || '—'} • Peak SMR: ${fmtNum(u.max_smr || 0)}`;
+          return `<button type="button" class="fc-mc-tab ${activeMc === u.mc ? 'active' : ''}" data-fcmc="${esc(u.mc)}" title="${esc(tip)}">${eqPrefix}<span>${esc(u.mc)}</span><span class="${tagCls}">${tagTxt}</span></button>`;
+        }).join('');
+
+      mcTabsEl.querySelectorAll('.fc-mc-tab').forEach(btn => {
+        btn.addEventListener('click', () => {
+          fcState.overallMc = btn.getAttribute('data-fcmc') || 'ALL';
+          renderSlabsSubTab();
+        });
+      });
+    }
+
+    const card1PoLines = activeMc === 'ALL' ? poLines : poLines.filter(r => r.mc === activeMc);
+    const card1YwLines = activeMc === 'ALL' ? ywLines : ywLines.filter(r => r.mc === activeMc);
+    const card1SlabRows = aggregateBySlab(card1PoLines, card1YwLines);
+    const card1ScopeLabel = selUnit ? `M/C ${selUnit.mc} (${selUnit.equipment})` : fleetName;
+    const activeDrawerFleet = selUnit ? selUnit.equipment : fcState.fleet;
+
+    // Export cache reflects current Card 1 machine/fleet scope
+    fcState.lastSlabCsvRows = card1SlabRows.map(r => [
+      card1ScopeLabel, r.slab, r.mcs.size, r.cap.toFixed(2), r.nonCap.toFixed(2), r.get.toFixed(2),
       r.total.toFixed(2), r.fund.toFixed(2), r.freq
     ]);
 
-    // CARD 1: FLEET OVERALL SLAB BREAKDOWN (CAP / NON-CAP / GET)
     const tEl = document.getElementById('fcOverallSlabTitle');
     if (tEl) {
-      tEl.innerHTML = `<i class="fa-solid fa-chart-bar" style="color:var(--brand-blue);"></i> ${esc(fleetName)} Overall Slab Breakdown — CAP, NON-CAP &amp; GET`;
+      tEl.innerHTML = selUnit
+        ? `<i class="fa-solid fa-chart-bar" style="color:var(--brand-blue);"></i> M/C ${esc(selUnit.mc)} (${esc(selUnit.equipment)} • ${esc(selUnit.model)} • ${esc(selUnit.fleet_cohort)}) Slab Breakdown — CAP, NON-CAP &amp; GET`
+        : `<i class="fa-solid fa-chart-bar" style="color:var(--brand-blue);"></i> ${esc(fleetName)} (${fleetMachines.length} Units) Overall Slab Breakdown — CAP, NON-CAP &amp; GET`;
+    }
+
+    const sEl = document.getElementById('fcOverallSlabSub');
+    if (sEl) {
+      const c1Cap = card1SlabRows.reduce((s, r) => s + r.cap, 0);
+      const c1Non = card1SlabRows.reduce((s, r) => s + r.nonCap, 0);
+      const c1Get = card1SlabRows.reduce((s, r) => s + r.get, 0);
+      const c1Fund = card1SlabRows.reduce((s, r) => s + r.fund, 0);
+      const c1Pos = card1SlabRows.reduce((s, r) => s + r.freq, 0);
+      sEl.innerHTML = selUnit
+        ? `<strong>${esc(selUnit.mc)}</strong> (${esc(selUnit.cust_no || '—')} • SMR ${fmtNum(selUnit.max_smr || 0)}): CAP <strong>${fmtCur(c1Cap)}</strong> • Non-Cap <strong>${fmtCur(c1Non)}</strong> • GET <strong>${fmtCur(c1Get)}</strong> • Fund <strong>${fmtCur(c1Fund)}</strong> (${fmtNum(c1Pos)} POs) — click any slab bar for Side Panel`
+        : `Combined across <strong>${fleetMachines.length} units</strong> — click any machine tab below to isolate a single machine, or click any slab bar to open the Slab Side Panel`;
     }
 
     const overallCanvas = document.getElementById('chartFcOverallSlab');
     if (overallCanvas && window.Chart) {
       if (fcState.charts.overallSlab) fcState.charts.overallSlab.destroy();
       const stacked = fcState.overallBarStyle === 'stacked';
-      const labels = slabRows.map(r => r.slab);
+      const labels = card1SlabRows.map(r => r.slab);
 
       fcState.charts.overallSlab = new Chart(overallCanvas.getContext('2d'), {
         type: 'bar',
         data: {
           labels,
           datasets: [
-            { label: 'CAP (FMC)', data: slabRows.map(r => Math.round(r.cap)), backgroundColor: 'rgba(29, 111, 242, 0.88)', borderRadius: 4 },
-            { label: 'NON-CAP', data: slabRows.map(r => Math.round(r.nonCap)), backgroundColor: 'rgba(245, 158, 11, 0.88)', borderRadius: 4 },
-            { label: 'GET', data: slabRows.map(r => Math.round(r.get)), backgroundColor: 'rgba(239, 68, 68, 0.84)', borderRadius: 4 },
+            { label: 'CAP (FMC)', data: card1SlabRows.map(r => Math.round(r.cap)), backgroundColor: 'rgba(29, 111, 242, 0.88)', borderRadius: 4 },
+            { label: 'NON-CAP', data: card1SlabRows.map(r => Math.round(r.nonCap)), backgroundColor: 'rgba(245, 158, 11, 0.88)', borderRadius: 4 },
+            { label: 'GET', data: card1SlabRows.map(r => Math.round(r.get)), backgroundColor: 'rgba(239, 68, 68, 0.84)', borderRadius: 4 },
             {
               label: 'Allocated CAP Fund',
-              data: slabRows.map(r => Math.round(r.fund)),
+              data: card1SlabRows.map(r => Math.round(r.fund)),
               type: 'line',
               borderColor: '#10b981',
               borderDash: [5, 4],
@@ -759,13 +834,20 @@
           onClick: (_evt, els) => {
             if (!els || !els.length) return;
             const s = labels[els[0].index];
-            if (s) openSlabDrawer(fcState.fleet, 'ALL', s);
+            if (s) openSlabDrawer(activeDrawerFleet, activeMc, s);
           },
           plugins: {
             legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10.5, weight: 600 } } },
             tooltip: {
               callbacks: {
-                footer: () => 'Click this slab bar to open Sub-Category & Life Benchmark Side Panel'
+                footer: (items) => {
+                  const idx = items?.[0]?.dataIndex;
+                  const row = card1SlabRows[idx];
+                  if (!row) return 'Click bar to open Slab Side Panel';
+                  const mList = [...row.mcs].sort();
+                  const mTxt = mList.length <= 6 ? mList.join(', ') : `${mList.slice(0, 6).join(', ')} (+${mList.length - 6})`;
+                  return `Units (${mList.length}): ${mTxt}\nClick bar to open ${activeMc === 'ALL' ? 'Fleet' : activeMc} ${row.slab} Side Panel`;
+                }
               }
             }
           },
@@ -779,28 +861,31 @@
 
     const overallTbody = document.getElementById('tbodyFcOverallSlab');
     if (overallTbody) {
-      if (!slabRows.length) {
+      if (!card1SlabRows.length) {
         overallTbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--text-muted);">No slab consumption data for this selection.</td></tr>`;
       } else {
-        overallTbody.innerHTML = slabRows.map(r => `
-          <tr data-fcos-slab="${esc(r.slab)}" class="pl-row-clickable" title="Click to open ${esc(fleetName)} ${esc(r.slab)} Sub-Category Side Panel">
+        overallTbody.innerHTML = card1SlabRows.map(r => {
+          const mList = [...r.mcs].sort().join(', ');
+          return `
+          <tr data-fcos-slab="${esc(r.slab)}" class="pl-row-clickable" title="Click to open ${esc(card1ScopeLabel)} ${esc(r.slab)} Sub-Category Side Panel">
             <td>
               <div style="display:flex;align-items:center;justify-content:space-between;gap:5px;">
                 <strong>${esc(r.slab)}</strong>
                 <i class="fa-solid fa-up-right-from-square" style="font-size:10px;color:var(--brand-blue);opacity:0.8;"></i>
               </div>
             </td>
-            <td class="num">${r.mcs.size}</td>
+            <td class="num" title="${esc(mList)}">${r.mcs.size}</td>
             <td class="num">${fmtCur(r.cap)}</td>
             <td class="num">${fmtCur(r.nonCap)}</td>
             <td class="num">${fmtCur(r.get)}</td>
             <td class="num"><strong style="color:var(--brand-blue);">${fmtCur(r.total)}</strong></td>
             <td class="num">${fmtNum(r.freq)}</td>
           </tr>
-        `).join('');
+        `;
+        }).join('');
 
         overallTbody.querySelectorAll('tr[data-fcos-slab]').forEach(tr => {
-          tr.addEventListener('click', () => openSlabDrawer(fcState.fleet, 'ALL', tr.getAttribute('data-fcos-slab')));
+          tr.addEventListener('click', () => openSlabDrawer(activeDrawerFleet, activeMc, tr.getAttribute('data-fcos-slab')));
         });
       }
     }
@@ -2797,8 +2882,12 @@
 
     if (fcState.dashEquipment !== prevEquip) {
       fcState.fleet = fcState.dashEquipment;
+      fcState.overallMc = 'ALL';
       fcState.bmMc = 'ALL';
       fcState.procMc = 'ALL';
+    }
+    if (fcState.dashMc !== 'ALL') {
+      fcState.overallMc = fcState.dashMc;
     }
     if (fcState.dashCohort !== prevCohort) {
       fcState.cohort = fcState.dashCohort;
