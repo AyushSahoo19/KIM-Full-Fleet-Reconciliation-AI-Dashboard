@@ -38,6 +38,7 @@
     category: 'ALL',
     subCategory: 'ALL',
     trendMode: 'year',
+    capValBreakMode: 'fleet',
     slabCompMode: 'combo',
     slabChartType: 'vs_cap',
     areaMetric: 'cap_value',
@@ -601,31 +602,26 @@
     document.getElementById('kpiNonCapSub').textContent =
       `Non-Cap: ${fmtCurrency(totalNonCapCons)} • GET: ${fmtCurrency(totalGetCons)}`;
 
-    document.getElementById('kpiRunHours').textContent = `${fmtNumber(totalRunHrs)} Hrs`;
-    document.getElementById('kpiEndSmrSub').textContent = `Peak SMR: ${fmtNumber(maxEndSmr)} • Σ ${(totalEndSmr / 1e6).toFixed(2)}M`;
-
-    // Row 2 Stacked Mini Cards
-    const activeYears = [...new Set(cc.map(r => r.year).concat(yw.map(r => r.year)).filter(Boolean))].sort((a, b) => yearSortKey(a) - yearSortKey(b));
-    const activeSlabs = [...new Set(yw.map(r => r.slab).concat(cc.map(r => r.slab)).filter(s => s && s !== 'Unassigned'))].sort((a, b) => slabSortKey(a) - slabSortKey(b));
-
-    document.getElementById('miniFirstYearSlab').textContent = `${activeYears[0] || 'YEAR 1'} → ${activeYears[activeYears.length - 1] || 'YEAR 12'}`;
-    document.getElementById('miniSpanText').textContent = `${activeYears.length} Operating Years • ${activeSlabs.length} Contractual Slabs`;
-
-    document.getElementById('miniNetVariance').textContent = fmtCurrency(netVariance);
-    document.getElementById('miniVariancePct').textContent =
-      `${utilizationPct.toFixed(1)}% FMC Utilization (${netVariance >= 0 ? 'Surplus' : 'Overrun'})`;
+    // Card 4: Net CAP Variance (replaced Cumulative Run Hours)
+    const netVarEl = document.getElementById('kpiNetVariance');
+    const netSubEl = document.getElementById('kpiNetVarianceSub');
+    const netCircEl = document.getElementById('kpiNetVarianceCircle');
+    const isSurplus = netVariance >= 0;
+    if (netVarEl) {
+      netVarEl.textContent = fmtCurrency(netVariance);
+      netVarEl.style.color = isSurplus ? '#059669' : '#dc2626';
+    }
+    if (netSubEl) {
+      netSubEl.textContent = `${utilizationPct.toFixed(1)}% FMC Utilization (${isSurplus ? 'Surplus' : 'Overrun'})`;
+      netSubEl.className = `kpi-meta-pill ${isSurplus ? 'pill-green' : 'pill-coral'}`;
+    }
+    if (netCircEl) {
+      netCircEl.className = `kpi-circle ${isSurplus ? 'circle-green' : 'circle-coral'}`;
+    }
 
     const trackedVmi = cc.filter(r => r.vmi_status !== null && r.vmi_status !== undefined);
     const deficitLines = trackedVmi.filter(r => r.vmi_status < 0).length;
     const healthyLines = trackedVmi.length - deficitLines;
-    const healthyPct = trackedVmi.length > 0 ? Math.round((healthyLines / trackedVmi.length) * 100) : 100;
-
-    document.getElementById('miniPoCount').textContent = `${fmtNumber(cc.length)} PO Lines`;
-    document.getElementById('miniVmiDeficit').textContent =
-      trackedVmi.length > 0
-        ? `${fmtNumber(deficitLines)} VMI Deficits (${fmtNumber(trackedVmi.length)} VMI-Tracked)`
-        : `No VMI Stock Mapped for Selection`;
-    document.getElementById('miniProgressBar').style.width = `${healthyPct}%`;
 
     // Fleet & VMI Tab KPI Strip
     document.getElementById('fleetKpiTotalPos').textContent = fmtNumber(cc.length);
@@ -639,6 +635,7 @@
     document.getElementById('bannerConsDelta').textContent = `Total ${fmtCurrency(totalAllCons)} • FMC Gap ${fmtCurrency(netVariance)}`;
 
     renderBannerSparkBars(yw, cc);
+    renderCapValueBreakdownDonut(yw, totalCapValue);
     renderCategoryDonut(totalCapCons, totalNonCapCons, totalGetCons, totalCapValue);
     renderReconciliationSpline(yw, cc);
     renderSlabCapComparison(yw, cc);
@@ -756,6 +753,112 @@
         <span class="spark-lbl">${s.replace('SLAB ', 'S')}</span>
       </div>`;
     }).join('');
+  }
+
+  // CAP Value Breakdown Donut Chart (Below CAP Value Card)
+  function renderCapValueBreakdownDonut(yw, totalCapValue) {
+    const ctx = document.getElementById('chartCapValueDonut');
+    if (!ctx) return;
+    if (charts.capValueDonut) charts.capValueDonut.destroy();
+
+    const centerEl = document.getElementById('capValueDonutCenter');
+    const subEl = document.getElementById('capValueDonutSub');
+    const legEl = document.getElementById('capValueLegendBox');
+    if (centerEl) centerEl.textContent = fmtCurrency(totalCapValue);
+
+    const palette = ['#10b981', '#1d6ff2', '#f59e0b', '#8b5cf6', '#06b6d4', '#ef5350', '#ec4899', '#64748b'];
+    const useSlab = state.capValBreakMode === 'slab' || state.mc !== 'ALL';
+    const isByMc = !useSlab && state.equipment !== 'ALL';
+
+    if (subEl) {
+      subEl.textContent = useSlab
+        ? 'Allocated CAP Fund by Contractual HMR Slab'
+        : (isByMc ? `Allocated CAP Fund by ${state.equipment} Unit (M/C)` : 'Allocated CAP Fund by Equipment Fleet');
+    }
+
+    const bucketMap = {};
+    yw.forEach(r => {
+      const val = Number(r.cap_value) || 0;
+      if (val <= 0) return;
+      const key = useSlab
+        ? (r.slab || 'SLAB 1')
+        : (isByMc ? (r.mc || 'Unknown') : (r.equipment || 'OTHER'));
+      bucketMap[key] = (bucketMap[key] || 0) + val;
+    });
+
+    let entries = Object.entries(bucketMap).map(([label, value]) => ({ label, value }));
+    if (useSlab) {
+      entries.sort((a, b) => slabSortKey(a.label) - slabSortKey(b.label));
+    } else {
+      entries.sort((a, b) => b.value - a.value);
+    }
+
+    // Keep legend ultra-clean: show top 5 + group remainder into "Other" if > 6 items
+    let displayEntries = entries;
+    if (entries.length > 6) {
+      const top5 = entries.slice(0, 5);
+      const restVal = entries.slice(5).reduce((s, e) => s + e.value, 0);
+      displayEntries = [...top5, { label: `Others (${entries.length - 5})`, value: restVal, isOther: true }];
+    }
+
+    const total = totalCapValue > 0 ? totalCapValue : displayEntries.reduce((s, e) => s + e.value, 0);
+
+    charts.capValueDonut = new Chart(ctx, {
+      type: 'doughnut',
+      data: {
+        labels: displayEntries.map(e => e.label),
+        datasets: [{
+          data: displayEntries.map(e => e.value),
+          backgroundColor: displayEntries.map((_, i) => palette[i % palette.length]),
+          borderWidth: 4,
+          borderColor: surfaceColor(),
+          hoverOffset: 5,
+          cutout: '73%'
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        onClick: (_, els) => {
+          if (!els || !els.length) return;
+          const picked = displayEntries[els[0].index];
+          if (!picked || picked.isOther) return;
+          if (!useSlab && !isByMc) {
+            window.__selectEquipmentType(picked.label);
+          } else if (isByMc && FLEET_MAP[picked.label]) {
+            window.__focusFleetUnit(picked.label);
+          }
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: (item) => {
+                const pct = total > 0 ? ((item.raw / total) * 100).toFixed(1) : '0.0';
+                return `${item.label}: ${fmtCurrency(item.raw)} (${pct}%) • ₹${fmtIndianExact(item.raw)}`;
+              }
+            }
+          }
+        }
+      }
+    });
+
+    if (legEl) {
+      if (!displayEntries.length) {
+        legEl.innerHTML = `<div class="legend-row"><span class="legend-left" style="color:var(--text-muted);">No CAP Value in current filter</span><span class="legend-val">₹0</span></div>`;
+      } else {
+        legEl.innerHTML = displayEntries.map((e, i) => {
+          const pct = total > 0 ? ((e.value / total) * 100).toFixed(1) : '0.0';
+          const col = palette[i % palette.length];
+          return `
+            <div class="legend-row">
+              <span class="legend-left"><span class="legend-dot" style="background:${col};"></span> ${escHtml(e.label)}</span>
+              <span class="legend-val">${fmtCurrency(e.value)} (${pct}%)</span>
+            </div>
+          `;
+        }).join('');
+      }
+    }
   }
 
   // 3-Category Spend Donut Chart
@@ -3167,6 +3270,13 @@
       state.trendMode = val;
       const d = getFilteredData();
       renderReconciliationSpline(d.yw, d.cc);
+    });
+
+    bindSegmented('capValBreakPills', 'data-cvmode', (val) => {
+      state.capValBreakMode = val || 'fleet';
+      const d = getFilteredData();
+      const totCapVal = d.yw.reduce((s, r) => s + (r.cap_value || 0), 0);
+      renderCapValueBreakdownDonut(d.yw, totCapVal);
     });
 
     bindSegmented('slabCompModePills', 'data-compmode', (val) => {

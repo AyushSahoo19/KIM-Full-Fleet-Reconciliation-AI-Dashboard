@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=10.6" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=10.7" />
   <link rel="stylesheet" href="assets/css/chatbot.css?v=9.1" />
 </head>
 <body>
@@ -300,17 +300,39 @@
 
         <div class="kpi-card">
           <div class="kpi-body">
-            <div class="kpi-num" id="kpiRunHours">33,370 Hrs</div>
-            <div class="kpi-name">Cumulative Run Hours</div>
-            <div class="kpi-meta-pill pill-blue" id="kpiEndSmrSub">Max SMR: 33,950 • Σ 1.78M</div>
+            <div class="kpi-num" id="kpiNetVariance">-₹144.25M</div>
+            <div class="kpi-name">Net CAP Variance</div>
+            <div class="kpi-meta-pill pill-coral" id="kpiNetVarianceSub">120.6% FMC Utilization (Overrun)</div>
           </div>
-          <div class="kpi-circle circle-blue"><i class="fa-solid fa-gauge"></i></div>
+          <div class="kpi-circle circle-coral" id="kpiNetVarianceCircle"><i class="fa-solid fa-scale-unbalanced"></i></div>
         </div>
       </div>
 
-      <!-- Row 2: 3-Column Bento Grid -->
+      <!-- Row 2: 3-Column Bento Grid (CAP Value Breakdown Donut | Spend by Category Donut | CAP Value vs Consumption Trend) -->
       <div class="grid-3-bento">
-        <!-- Left: Clean Single-Ring Category Donut -->
+        <!-- Left (Below CAP Value Card): CAP Value Breakdown Donut -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">CAP Value Breakdown</div>
+              <div class="card-subtitle" id="capValueDonutSub">Allocated CAP Fund by Equipment</div>
+            </div>
+            <div class="segmented" id="capValBreakPills">
+              <button class="seg-btn active" data-cvmode="fleet" type="button">Fleet</button>
+              <button class="seg-btn" data-cvmode="slab" type="button">Slab</button>
+            </div>
+          </div>
+          <div class="donut-stage">
+            <canvas id="chartCapValueDonut"></canvas>
+            <div class="donut-center-text">
+              <div class="donut-center-val" id="capValueDonutCenter">₹699.75M</div>
+              <div class="donut-center-lbl">CAP Value</div>
+            </div>
+          </div>
+          <div class="clean-legend" id="capValueLegendBox"></div>
+        </div>
+
+        <!-- Middle (Beside CAP Value Breakdown): Spend by Category Donut -->
         <div class="card">
           <div class="card-head">
             <div>
@@ -326,39 +348,6 @@
             </div>
           </div>
           <div class="clean-legend" id="categoryLegendBox"></div>
-        </div>
-
-        <!-- Middle: 3 Stacked Highlight Cards -->
-        <div class="mini-stack">
-          <div class="mini-card">
-            <div>
-              <div class="mini-value" id="miniFirstYearSlab">YEAR 1 • SLAB 1</div>
-              <div class="mini-label">Active Span Start</div>
-              <div class="mini-sub" id="miniSpanText">10 Operating Years • 7 HMR Slabs</div>
-            </div>
-            <div class="mini-icon-box box-blue"><i class="fa-solid fa-calendar-check"></i></div>
-          </div>
-
-          <div class="mini-card coral-card">
-            <div>
-              <div class="mini-value" id="miniNetVariance">-₹13.51M</div>
-              <div class="mini-label">Net CAP Variance</div>
-              <div class="mini-sub" id="miniVariancePct">124.06% Fund Utilization</div>
-            </div>
-            <svg width="78" height="40" viewBox="0 0 88 44" fill="none" aria-hidden="true">
-              <path d="M2 34 C12 34, 16 12, 24 16 C32 20, 36 38, 44 22 C52 6, 58 34, 66 26 C74 18, 80 38, 86 14" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" fill="none"/>
-            </svg>
-          </div>
-
-          <div class="mini-card">
-            <div>
-              <div class="mini-value" id="miniPoCount">844 PO Lines</div>
-              <div class="mini-label">Material Invoices &amp; VMI</div>
-              <div class="mini-sub" id="miniVmiDeficit">173 Stock Deficit Lines (VMI &lt; 0)</div>
-            </div>
-            <div class="mini-icon-box box-green"><i class="fa-solid fa-boxes-packing"></i></div>
-            <div class="mini-bottom-bar" id="miniProgressBar" style="width:74%;"></div>
-          </div>
         </div>
 
         <!-- Right: Smooth Multi-Series Reconciliation Trend -->
@@ -2460,12 +2449,12 @@
     </div>
   </aside>
 
-  <script src="data/dashboard_data.js?v=10.6"></script>
-  <script src="assets/js/core/app.js?v=10.6"></script>
-  <script src="assets/js/ai/ai_trend_planner.js?v=10.6"></script>
-  <script src="assets/js/ai/material_life_tracker.js?v=10.6"></script>
-  <script src="assets/js/ai/fleet_material_consumption.js?v=10.6"></script>
-  <script src="assets/js/ai/recon_query_engine.js?v=10.6"></script>
-  <script src="assets/js/ai/chatbot.js?v=10.6"></script>
+  <script src="data/dashboard_data.js?v=10.7"></script>
+  <script src="assets/js/core/app.js?v=10.7"></script>
+  <script src="assets/js/ai/ai_trend_planner.js?v=10.7"></script>
+  <script src="assets/js/ai/material_life_tracker.js?v=10.7"></script>
+  <script src="assets/js/ai/fleet_material_consumption.js?v=10.7"></script>
+  <script src="assets/js/ai/recon_query_engine.js?v=10.7"></script>
+  <script src="assets/js/ai/chatbot.js?v=10.7"></script>
 </body>
 </html>

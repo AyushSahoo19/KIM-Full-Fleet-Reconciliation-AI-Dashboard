@@ -1093,7 +1093,7 @@ body.dark-mode .equip-pill-btn.active {
 
 .grid-3-bento {
   display: grid;
-  grid-template-columns: minmax(0, 0.95fr) minmax(0, 0.85fr) minmax(0, 1.45fr);
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 0.92fr) minmax(0, 1.46fr);
   gap: 16px;
   min-width: 0;
   max-width: 100%;
