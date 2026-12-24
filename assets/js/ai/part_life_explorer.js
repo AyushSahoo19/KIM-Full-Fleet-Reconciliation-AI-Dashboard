@@ -285,20 +285,29 @@
         });
       });
 
-      // Fallback when a machine only had 1 replacement event (use first-replacement exposure HMR or materialLife master)
+      // Compute each machine's achieved life (realized interval avg if repeat replacements,
+      // or actual HMR at first replacement if single-event major assembly like Engine/Transmission)
       if (!m.hmrIntervals.length) {
         const mlMc = (ml?.machines || []).find(x => x.mc === m.mc);
-        const estH = Number(mlMc?.mc_avg_hmr) || (evs.length === 1 && evs[0].hmr >= 100 ? evs[0].hmr : (Number(ml?.avg_life_hmr) || 0));
+        const firstEvHmr = (evs.length >= 1 && evs[0].hmr >= 100) ? evs[0].hmr : 0;
+        const estH = firstEvHmr || Number(mlMc?.mc_avg_hmr) || (Number(ml?.avg_life_hmr) || 0);
         const estD = estH > 0 ? estH / m.dailyHrs : (Number(ml?.avg_life_days) || 0);
-        m.estOnly = true;
-        m.highHmr = Number(mlMc?.mc_max_hmr) || estH;
+        m.estOnly = !firstEvHmr;
+        m.singleEvent = firstEvHmr > 0;
+        m.highHmr = estH;
         m.avgHmr = estH;
-        m.lowHmr = Number(mlMc?.mc_min_hmr) || estH;
-        m.highDays = m.highHmr > 0 ? m.highHmr / m.dailyHrs : estD;
+        m.lowHmr = estH;
+        m.highDays = estD;
         m.avgDays = estD;
-        m.lowDays = m.lowHmr > 0 ? m.lowHmr / m.dailyHrs : estD;
+        m.lowDays = estD;
+        if (firstEvHmr > 0 && evs[0].slab && evs[0].slab !== 'Unassigned') {
+          const sb = ensureSlab(evs[0].slab);
+          sb.hmrIntervals.push(firstEvHmr);
+          sb.dayIntervals.push(estD);
+        }
       } else {
         m.estOnly = false;
+        m.singleEvent = false;
         m.highHmr = Math.max(...m.hmrIntervals);
         m.avgHmr = m.hmrIntervals.reduce((a, b) => a + b, 0) / m.hmrIntervals.length;
         m.lowHmr = Math.min(...m.hmrIntervals);
@@ -309,40 +318,75 @@
       m.slabsArr = [...m.slabs].sort((a, b) => slabNum(a) - slabNum(b));
     });
 
+    // Sort machines from Highest Achieved Machine Life -> Lowest Achieved Machine Life
     const machineStats = Object.values(byMc).sort((a, b) =>
-      (b.highHmr - a.highHmr) || (b.avgHmr - a.avgHmr) || (b.spend - a.spend)
+      (b.avgHmr - a.avgHmr) || (b.highHmr - a.highHmr) || (b.spend - a.spend)
     );
 
-    // Overall benchmark & average
+    // Compare across ALL machines inside the fleet:
+    // - Highest Life (Benchmark) = highest achieved life among all machines in that fleet
+    // - Fleet Average Life       = mean achieved life across all machines in that fleet
+    // - Lowest Observed Life     = lowest achieved life among all machines in that fleet
+    const validMachinesHmr = machineStats.filter(m => m.avgHmr > 0);
+    const validMachinesDays = machineStats.filter(m => m.avgDays > 0);
     const obsCount = allIntervalsHmr.length;
-    const fleetAvgHmr = obsCount
-      ? allIntervalsHmr.reduce((a, b) => a + b, 0) / obsCount
-      : (machineStats.length ? machineStats.reduce((s, m) => s + m.avgHmr, 0) / machineStats.length : (Number(ml?.avg_life_hmr) || 0));
-    const fleetHighHmr = obsCount
-      ? Math.max(...allIntervalsHmr)
-      : (machineStats.length ? Math.max(...machineStats.map(m => m.highHmr)) : (Number(ml?.max_life_hmr || ml?.avg_life_hmr) || 0));
-    const fleetLowHmr = obsCount
-      ? Math.min(...allIntervalsHmr)
-      : (machineStats.length ? Math.min(...machineStats.filter(m => m.lowHmr > 0).map(m => m.lowHmr)) || fleetAvgHmr : (Number(ml?.min_life_hmr || ml?.avg_life_hmr) || 0));
 
-    const fleetAvgDays = obsCount
-      ? allIntervalsDays.reduce((a, b) => a + b, 0) / obsCount
-      : (machineStats.length ? machineStats.reduce((s, m) => s + m.avgDays, 0) / machineStats.length : (Number(ml?.avg_life_days) || 0));
-    const fleetHighDays = obsCount
-      ? Math.max(...allIntervalsDays)
-      : (machineStats.length ? Math.max(...machineStats.map(m => m.highDays)) : fleetAvgDays);
-    const fleetLowDays = obsCount
-      ? Math.min(...allIntervalsDays)
-      : (machineStats.length ? Math.min(...machineStats.filter(m => m.lowDays > 0).map(m => m.lowDays)) || fleetAvgDays : fleetAvgDays);
+    const bestMcHmr = validMachinesHmr.length
+      ? validMachinesHmr.reduce((best, m) => m.avgHmr > best.avgHmr ? m : best, validMachinesHmr[0])
+      : null;
+    const worstMcHmr = validMachinesHmr.length
+      ? validMachinesHmr.reduce((worst, m) => m.avgHmr < worst.avgHmr ? m : worst, validMachinesHmr[0])
+      : null;
+    const bestMcDays = validMachinesDays.length
+      ? validMachinesDays.reduce((best, m) => m.avgDays > best.avgDays ? m : best, validMachinesDays[0])
+      : null;
+    const worstMcDays = validMachinesDays.length
+      ? validMachinesDays.reduce((worst, m) => m.avgDays < worst.avgDays ? m : worst, validMachinesDays[0])
+      : null;
 
-    if (!bestInterval && machineStats.length) {
-      const topM = machineStats[0];
-      bestInterval = { hmr: topM.highHmr, days: topM.highDays, mc: topM.mc, equipment: topM.equipment, slab: topM.slabsArr[topM.slabsArr.length - 1] || '—' };
-    }
-    if (!worstInterval && machineStats.length) {
-      const lowM = [...machineStats].sort((a, b) => a.lowHmr - b.lowHmr)[0];
-      worstInterval = { hmr: lowM.lowHmr, days: lowM.lowDays, mc: lowM.mc, equipment: lowM.equipment, slab: lowM.slabsArr[0] || '—' };
-    }
+    const fleetHighHmr = bestMcHmr ? bestMcHmr.avgHmr : (Number(ml?.max_life_hmr || ml?.avg_life_hmr) || 0);
+    const fleetAvgHmr = validMachinesHmr.length
+      ? validMachinesHmr.reduce((s, m) => s + m.avgHmr, 0) / validMachinesHmr.length
+      : (Number(ml?.avg_life_hmr) || 0);
+    const fleetLowHmr = worstMcHmr ? worstMcHmr.avgHmr : (Number(ml?.min_life_hmr || ml?.avg_life_hmr) || 0);
+
+    const fleetHighDays = bestMcDays ? bestMcDays.avgDays : (Number(ml?.avg_life_days) || 0);
+    const fleetAvgDays = validMachinesDays.length
+      ? validMachinesDays.reduce((s, m) => s + m.avgDays, 0) / validMachinesDays.length
+      : (Number(ml?.avg_life_days) || 0);
+    const fleetLowDays = worstMcDays ? worstMcDays.avgDays : fleetAvgDays;
+
+    bestInterval = bestMcHmr ? {
+      hmr: bestMcHmr.avgHmr,
+      days: bestMcHmr.avgDays,
+      mc: bestMcHmr.mc,
+      equipment: bestMcHmr.equipment,
+      slab: bestMcHmr.slabsArr.length ? bestMcHmr.slabsArr[bestMcHmr.slabsArr.length - 1] : '—'
+    } : null;
+
+    worstInterval = worstMcHmr ? {
+      hmr: worstMcHmr.avgHmr,
+      days: worstMcHmr.avgDays,
+      mc: worstMcHmr.mc,
+      equipment: worstMcHmr.equipment,
+      slab: worstMcHmr.slabsArr.length ? worstMcHmr.slabsArr[0] : '—'
+    } : null;
+
+    const bestIntervalDays = bestMcDays ? {
+      hmr: bestMcDays.avgHmr,
+      days: bestMcDays.avgDays,
+      mc: bestMcDays.mc,
+      equipment: bestMcDays.equipment,
+      slab: bestMcDays.slabsArr.length ? bestMcDays.slabsArr[bestMcDays.slabsArr.length - 1] : '—'
+    } : bestInterval;
+
+    const worstIntervalDays = worstMcDays ? {
+      hmr: worstMcDays.avgHmr,
+      days: worstMcDays.avgDays,
+      mc: worstMcDays.mc,
+      equipment: worstMcDays.equipment,
+      slab: worstMcDays.slabsArr.length ? worstMcDays.slabsArr[0] : '—'
+    } : worstInterval;
 
     const slabStats = Object.values(slabMap)
       .sort((a, b) => slabNum(a.slab) - slabNum(b.slab))
@@ -384,6 +428,8 @@
       fleetHighDays, fleetAvgDays, fleetLowDays,
       bestInterval,
       worstInterval,
+      bestIntervalDays,
+      worstIntervalDays,
       machineStats,
       slabStats,
       eventLog
@@ -522,15 +568,17 @@
       `;
     }
 
-    // 2. 5 Executive Life & Benchmark KPIs
+    // 2. 5 Executive Life & Benchmark KPIs (Compared Across All Machines of That Fleet)
     const kpiEl = document.getElementById('pleKpiGrid');
     if (kpiEl) {
       const gapPct = fHi > 0 ? Math.round((fAv / fHi) * 100) : 100;
-      const bestMeta = res.bestInterval
-        ? `Best: <strong>${esc(res.bestInterval.mc)}</strong> (${esc(EQ_SHORT[res.bestInterval.equipment] || res.bestInterval.equipment)}) in <strong>${esc(res.bestInterval.slab)}</strong>`
+      const activeBest = isHmr ? res.bestInterval : res.bestIntervalDays;
+      const activeWorst = isHmr ? res.worstInterval : res.worstIntervalDays;
+      const bestMeta = activeBest
+        ? `Top Machine: <strong>${esc(activeBest.mc)}</strong> (${esc(EQ_SHORT[activeBest.equipment] || activeBest.equipment)}) • ${esc(activeBest.slab)}`
         : '—';
-      const worstMeta = res.worstInterval
-        ? `Lowest: <strong>${esc(res.worstInterval.mc)}</strong> (${esc(EQ_SHORT[res.worstInterval.equipment] || res.worstInterval.equipment)}) in <strong>${esc(res.worstInterval.slab)}</strong>`
+      const worstMeta = activeWorst
+        ? `Lowest Machine: <strong>${esc(activeWorst.mc)}</strong> (${esc(EQ_SHORT[activeWorst.equipment] || activeWorst.equipment)}) • ${esc(activeWorst.slab)}`
         : '—';
       const altHi = isHmr ? `${fmtNum(Math.round(res.fleetHighDays))} Days` : `${fmtNum(Math.round(res.fleetHighHmr))} HMR`;
       const altAv = isHmr ? `${fmtNum(Math.round(res.fleetAvgDays))} Days` : `${fmtNum(Math.round(res.fleetAvgHmr))} HMR`;
@@ -538,14 +586,14 @@
 
       kpiEl.innerHTML = `
         <div class="pl-kpi-card pl-accent-green">
-          <div class="pl-kpi-top"><span>Highest Life (Benchmark)</span><i class="fa-solid fa-trophy"></i></div>
+          <div class="pl-kpi-top"><span>Highest Life (Fleet Benchmark)</span><i class="fa-solid fa-trophy"></i></div>
           <div class="pl-kpi-val" style="color:#059669;">${fmtNum(fHi)} ${uShort}</div>
           <div class="pl-kpi-sub">${bestMeta} • ${altHi}</div>
         </div>
         <div class="pl-kpi-card pl-accent-blue">
-          <div class="pl-kpi-top"><span>Fleet Average Life</span><i class="fa-solid fa-heart-pulse"></i></div>
+          <div class="pl-kpi-top"><span>Average Life (Across ${res.machineStats.length} M/C)</span><i class="fa-solid fa-heart-pulse"></i></div>
           <div class="pl-kpi-val" style="color:var(--brand-blue);">${fmtNum(fAv)} ${uShort}</div>
-          <div class="pl-kpi-sub">${altAv} • <strong>${gapPct}%</strong> of Benchmark (${res.obsCount} intervals)</div>
+          <div class="pl-kpi-sub">${altAv} • <strong>${gapPct}%</strong> of Top Machine Benchmark</div>
         </div>
         <div class="pl-kpi-card pl-accent-red">
           <div class="pl-kpi-top"><span>Lowest Observed Life</span><i class="fa-solid fa-arrow-trend-down"></i></div>
@@ -565,15 +613,24 @@
       `;
     }
 
-    // 3. Chart 1: Machine-Wise Life (Hours / Days) vs. Benchmarked Life Line
+    // 3. Chart 1: Machine-to-Machine Life Comparison (Color-Coded Highest / Normal / Lowest vs. Fleet Benchmark & Avg)
     const mcTitleEl = document.getElementById('pleMachineChartTitle');
     if (mcTitleEl) {
-      mcTitleEl.innerHTML = `<i class="fa-solid fa-truck-monster" style="color:var(--brand-blue);"></i> Material Life Across Each Machine (${uLong}) vs. Benchmark`;
+      mcTitleEl.innerHTML = `<i class="fa-solid fa-truck-monster" style="color:var(--brand-blue);"></i> Machine-to-Machine Life Comparison (${uLong}) vs. Fleet Benchmark`;
     }
     const mcCanvas = document.getElementById('chartPleMachineLife');
     if (mcCanvas && window.Chart) {
       if (pleState.charts.machineLife) pleState.charts.machineLife.destroy();
-      const mLabels = res.machineStats.map(m => `${m.mc} (${EQ_SHORT[m.equipment] || m.equipment})`);
+      const sortedMachines = [...res.machineStats].sort((a, b) => vAv(b) - vAv(a));
+      const mLabels = sortedMachines.map(m => `${m.mc} (${EQ_SHORT[m.equipment] || m.equipment})`);
+      const topMcCode = (isHmr ? res.bestInterval : res.bestIntervalDays)?.mc;
+      const lowMcCode = (isHmr ? res.worstInterval : res.worstIntervalDays)?.mc;
+
+      const barColors = sortedMachines.map(m => {
+        if (m.mc === topMcCode) return 'rgba(16, 185, 129, 0.90)';   // Highest Benchmark Machine (Green)
+        if (sortedMachines.length > 1 && m.mc === lowMcCode) return 'rgba(239, 68, 68, 0.85)'; // Lowest Machine (Red)
+        return 'rgba(29, 111, 242, 0.86)';                           // Fleet Peers (Blue)
+      });
 
       pleState.charts.machineLife = new Chart(mcCanvas.getContext('2d'), {
         type: 'bar',
@@ -581,26 +638,15 @@
           labels: mLabels,
           datasets: [
             {
-              label: `Highest Life (${uShort})`,
-              data: res.machineStats.map(vHi),
-              backgroundColor: 'rgba(16, 185, 129, 0.86)',
-              borderRadius: 4
+              label: `Machine Achieved Life (${uShort})`,
+              data: sortedMachines.map(vAv),
+              backgroundColor: barColors,
+              borderRadius: 5,
+              maxBarThickness: 46
             },
             {
-              label: `Avg Life (${uShort})`,
-              data: res.machineStats.map(vAv),
-              backgroundColor: 'rgba(29, 111, 242, 0.88)',
-              borderRadius: 4
-            },
-            {
-              label: `Lowest Life (${uShort})`,
-              data: res.machineStats.map(vLo),
-              backgroundColor: 'rgba(239, 68, 68, 0.80)',
-              borderRadius: 4
-            },
-            {
-              label: `Benchmarked Life (${fmtNum(fHi)} ${uShort})`,
-              data: res.machineStats.map(() => fHi),
+              label: `Highest Machine Benchmark (${fmtNum(fHi)} ${uShort})`,
+              data: sortedMachines.map(() => fHi),
               type: 'line',
               borderColor: '#059669',
               borderDash: [6, 4],
@@ -609,12 +655,12 @@
               fill: false
             },
             {
-              label: `Fleet Avg (${fmtNum(fAv)} ${uShort})`,
-              data: res.machineStats.map(() => fAv),
+              label: `Fleet Avg Across ${sortedMachines.length} M/C (${fmtNum(fAv)} ${uShort})`,
+              data: sortedMachines.map(() => fAv),
               type: 'line',
               borderColor: '#f59e0b',
               borderDash: [3, 3],
-              borderWidth: 1.8,
+              borderWidth: 2,
               pointRadius: 0,
               fill: false
             }
@@ -628,14 +674,17 @@
             tooltip: {
               callbacks: {
                 title: items => {
-                  const m = res.machineStats[items[0].dataIndex];
-                  return m ? `${m.mc} • ${m.equipment} (${m.model} • ${m.cohort})` : '';
+                  const m = sortedMachines[items[0].dataIndex];
+                  const role = m?.mc === topMcCode ? ' ★ HIGHEST BENCHMARK' : (sortedMachines.length > 1 && m?.mc === lowMcCode ? ' ▼ LOWEST LIFE' : '');
+                  return m ? `${m.mc} • ${m.equipment} (${m.model} • ${m.cohort})${role}` : '';
                 },
                 label: ctx => `${ctx.dataset.label}: ${fmtNum(ctx.raw)} ${uShort}`,
                 footer: items => {
-                  const m = res.machineStats[items[0].dataIndex];
+                  const m = sortedMachines[items[0].dataIndex];
                   if (!m) return '';
-                  return `Slabs: ${m.slabsArr.join(', ') || '—'} • ${m.pos} POs • ${fmtCur(m.spend)}`;
+                  const pct = fHi > 0 ? Math.round((vAv(m) / fHi) * 100) : 100;
+                  const range = m.hmrIntervals.length > 1 ? ` • Range: ${fmtNum(vLo(m))}–${fmtNum(vHi(m))} ${uShort}` : '';
+                  return `${pct}% of Fleet Benchmark${range}\nSlabs: ${m.slabsArr.join(', ') || '—'} • ${m.pos} POs • ${fmtCur(m.spend)}`;
                 }
               }
             }
