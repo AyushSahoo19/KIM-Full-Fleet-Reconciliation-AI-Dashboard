@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=10.9" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=11.0" />
   <link rel="stylesheet" href="assets/css/chatbot.css?v=9.1" />
 </head>
 <body>
@@ -66,17 +66,17 @@
         <button class="tab-btn" data-view="part-life-explorer" title="Part Life Explorer — Individual Material Life Across Machines & Slabs">
           <i class="fa-solid fa-magnifying-glass-chart"></i> Part Life
         </button>
-        <button class="tab-btn" data-view="fleet-consumption" title="Fleet-Wise Slab Breakdown, Life Benchmark & Next-Slab Procurement">
+        <button class="tab-btn" data-view="fleet-consumption" title="Fleet-Wise Slab Breakdown & Material Life Benchmark">
           <i class="fa-solid fa-cubes-stacked"></i> Fleet Consumption
+        </button>
+        <button class="tab-btn" data-view="forecast" title="ABP & Next-Slab Forecast + Procurement & VMI Plan">
+          <i class="fa-solid fa-wand-magic-sparkles"></i> ABP &amp; Forecast
         </button>
         <button class="tab-btn" data-view="decomposition" title="Decomposition Trees">
           <i class="fa-solid fa-diagram-project"></i> Decomposition
         </button>
         <button class="tab-btn" data-view="fleet" title="Fleet & VMI Ledger">
           <i class="fa-solid fa-boxes-stacked"></i> Fleet &amp; VMI
-        </button>
-        <button class="tab-btn" data-view="forecast" title="CAP Forecast Calculator">
-          <i class="fa-solid fa-wand-magic-sparkles"></i> CAP Forecast
         </button>
         <button class="tab-btn" data-view="planner" title="AI Trend Analysis & Next-Slab Spare Planner">
           <i class="fa-solid fa-brain"></i> AI Trend Planner
@@ -972,110 +972,331 @@
     </div>
 
     <!-- ========================================================================
-         VIEW 5: WAY FORWARD — CAP FORECAST & SPARE PLANNING CALCULATOR
+         VIEW 5: UNIFIED ABP & NEXT-SLAB FORECAST + PROCUREMENT & VMI PLANNER
+         (COMBINES CAP FORECAST + FLEET CONSUMPTION PROCUREMENT & VMI)
          ======================================================================== -->
     <div class="view-panel" id="view-forecast" data-view-panel="forecast">
-      <div class="section-heading">
-        <div>
-          <div class="section-eyebrow"><i class="fa-solid fa-wand-magic-sparkles"></i> Way Forward • Phase 2 Planning Tool</div>
-          <h2 class="section-title">Future Slab CAP Forecast &amp; Spare Provisioning</h2>
-          <p class="section-desc">Model upcoming HMR slab budgets, expected consumption at historical burn rates, and priority VMI spare reorders.</p>
+      <!-- Clean Top Sub-Tab & Scenario Control Bar -->
+      <div class="fc-top-bar" style="flex-wrap:wrap;">
+        <div class="fc-subtab-strip" id="abpSubTabs">
+          <button class="fc-subtab-btn active" data-abpsub="abp" type="button">
+            <i class="fa-solid fa-calendar-plus"></i> Next Year ABP &amp; Slab Plan
+          </button>
+          <button class="fc-subtab-btn" data-abpsub="procurement" type="button">
+            <i class="fa-solid fa-cart-flatbed"></i> Procurement &amp; VMI List
+          </button>
+          <button class="fc-subtab-btn" data-abpsub="backtest" type="button">
+            <i class="fa-solid fa-check-double"></i> Engine Validation &amp; What-If
+          </button>
         </div>
-        <button class="btn btn-secondary btn-sm" id="btnResetForecast">
-          <i class="fa-solid fa-rotate-left"></i> Reset Parameters
-        </button>
+
+        <div class="fc-filter-inline">
+          <select id="abpHorizonFilter" class="pl-select" title="ABP Planning Horizon">
+            <option value="12m_abp">Next Year ABP (12 Months)</option>
+            <option value="next_slab">Full Next Upcoming Slab</option>
+            <option value="6m_h1">6-Month H1 Plan</option>
+          </select>
+          <select id="abpCohortFilter" class="pl-select" title="Fleet Cohort">
+            <option value="ALL">All Cohorts (Old &amp; New)</option>
+            <option value="Old Fleet">Old Fleet (13)</option>
+            <option value="New Fleet">New Fleet (8)</option>
+          </select>
+          <select id="abpMcFilter" class="pl-select" title="Target Machine">
+            <option value="ALL">All Active Units</option>
+          </select>
+          <select id="abpBurnMode" class="pl-select" title="Consumption Forecast Calibration">
+            <option value="calibrated">Burn: Auto-Calibrated</option>
+            <option value="contractual">Burn: 100% CAP Budget</option>
+            <option value="conservative">Burn: Conservative (+10%)</option>
+          </select>
+          <button class="btn btn-soft btn-sm" id="btnResetAbp" type="button" style="height:30px; padding:0 9px;" title="Reset ABP Assumptions">
+            <i class="fa-solid fa-rotate-left"></i>
+          </button>
+          <button class="btn btn-primary btn-sm" id="btnExportAbpCsv" type="button" style="height:30px;">
+            <i class="fa-solid fa-file-csv"></i> Export CSV
+          </button>
+        </div>
       </div>
 
-      <div class="card">
-        <div class="forecast-layout">
-          <!-- Input Parameters -->
-          <div class="forecast-form">
-            <div style="font-size:13.5px; font-weight:700; color:var(--text-primary); margin-bottom:2px;">
-              Forecast Parameters
-            </div>
-            <div class="form-field">
-              <label for="predDumper">Target Equipment Unit</label>
-              <select id="predDumper"></select>
-            </div>
-            <div class="form-field">
-              <label for="predSlabPreset">HMR Slab Rate Preset</label>
-              <select id="predSlabPreset">
-                <option value="1430|1.77|5000">HD785-7 SLAB 4 (15k–20k) • ₹1,430/Hr</option>
-                <option value="1723|1.79|5000">HD785-7 SLAB 5 (20k–25k) • ₹1,723/Hr</option>
-                <option value="1329|1.89|5000">HD785-7 SLAB 6 (25k–30k) • ₹1,329/Hr</option>
-                <option value="805|1.99|5000">HD785-7 SLAB 7 (30k–35k) • ₹805/Hr</option>
-                <option value="2251|2.09|5000" selected>HD785-7 SLAB 8 (35k–40k) • ₹2,251/Hr</option>
-                <option value="2983|2.09|5000">HD785-7 SLAB 9 (40k–45k) • ₹2,983/Hr</option>
-                <option value="2058|2.09|3000">D275A-5R SLAB 7 (18k–21k) • ₹2,058/Hr</option>
-                <option value="2213|2.09|5000">WA900-3E0 SLAB 4 (15k–20k) • ₹2,213/Hr</option>
-                <option value="1395|2.09|3500">WD600-3 SLAB 5 (14k–17.5k) • ₹1,395/Hr</option>
-                <option value="551|2.09|3000">GD825A-2 SLAB 3 (6k–9k) • ₹551/Hr</option>
-                <option value="251|2.09|3000">HD465-7E0 SLAB 3 (6k–9k) • ₹251/Hr</option>
-              </select>
-            </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-              <div class="form-field">
-                <label for="predRunHrs">Projected Run Hrs</label>
-                <input type="number" id="predRunHrs" value="5000" min="100" max="20000" step="100" />
+      <!-- Compact Live ABP Assumptions Slider Bar -->
+      <div class="fc-mini-filter-row" style="justify-content:space-between;">
+        <div style="display:flex; align-items:center; gap:18px; flex-wrap:wrap; font-size:11.5px; color:var(--text-secondary);">
+          <label style="display:inline-flex; align-items:center; gap:8px; font-weight:600;">
+            <span>ABP Run-Hours Pace:</span>
+            <input type="range" id="abpRunHrsPct" min="60" max="140" step="5" value="100" style="width:110px; accent-color:var(--brand-blue);" />
+            <strong id="abpRunHrsPctLbl" style="color:var(--brand-blue); min-width:36px;">100%</strong>
+          </label>
+          <label style="display:inline-flex; align-items:center; gap:8px; font-weight:600;">
+            <span>USD Parity / FX Multiplier:</span>
+            <input type="range" id="abpFxPct" min="85" max="125" step="1" value="100" style="width:110px; accent-color:#10b981;" />
+            <strong id="abpFxPctLbl" style="color:#059669; min-width:36px;">100%</strong>
+          </label>
+        </div>
+        <span style="font-size:11px; color:var(--text-muted);">
+          <i class="fa-solid fa-shield-check" style="color:#10b981;"></i> Calibrated to historical slabs &amp; operating years (excludes retired 60243)
+        </span>
+      </div>
+
+      <!-- 5 Executive ABP KPIs (Always Visible Across Sub-Tabs) -->
+      <div class="ple-kpi-grid" id="abpKpiGrid"></div>
+
+      <!-- ===== SUB-TAB 1: NEXT YEAR ABP & SLAB PROGRESSION PLAN ===== -->
+      <div class="fc-subpanel active" id="abpSub-abp">
+        <!-- Row 1: Yearly Historical + ABP Forecast | Slab Historical + Next Slab Forecast -->
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title"><i class="fa-solid fa-chart-line" style="color:var(--brand-blue);"></i> Previous Years Trend + Engine Match → Next Year ABP</div>
+                <div class="card-subtitle">Actual vs. Engine Formula CAP Fund &amp; FMC Spend across past years extended into Next Year ABP</div>
               </div>
-              <div class="form-field">
-                <label for="predCostHr">Cost / Hour (₹)</label>
-                <input type="number" id="predCostHr" value="1329" min="50" max="5000" step="10" />
-              </div>
+              <span class="badge badge-green" id="abpYearlyMatchBadge">Formula Match</span>
             </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-              <div class="form-field">
-                <label for="predParity">Parity Factor</label>
-                <input type="number" id="predParity" value="2.02" min="0.5" max="5.0" step="0.01" />
-              </div>
-              <div class="form-field">
-                <label for="predBurnRatio">Burn Ratio (%)</label>
-                <input type="number" id="predBurnRatio" value="124.06" min="50" max="250" step="1" />
-              </div>
+            <div class="chart-box-tall" style="height:310px;">
+              <canvas id="chartAbpYearlyTrend"></canvas>
             </div>
-            <button class="btn btn-primary" id="btnRunPrediction" style="width:100%; margin-top:4px;">
-              <i class="fa-solid fa-calculator"></i> Recalculate Forecast
-            </button>
           </div>
 
-          <!-- Forecast Outputs + Spares Table -->
-          <div style="display:flex; flex-direction:column; gap:18px;">
-            <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:14px;">
-              <div class="mini-card" style="flex-direction:column; align-items:flex-start; gap:4px;">
-                <span class="badge badge-green">Projected CAP Budget</span>
-                <div class="kpi-num" style="color:var(--accent-green-text); margin-top:4px;" id="predOutCapVal">₹13.42M</div>
-                <div class="mini-sub" id="predOutCapFormula">5,000 Hrs × ₹1,329 × 2.02</div>
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title"><i class="fa-solid fa-layer-group" style="color:#10b981;"></i> Previous Slabs Consumption Trend → Upcoming Slab Plan</div>
+                <div class="card-subtitle">Historical CAP / NON-CAP / GET slab actuals + Engine match extended into upcoming slab budget</div>
               </div>
-              <div class="mini-card" style="flex-direction:column; align-items:flex-start; gap:4px;">
-                <span class="badge badge-blue">Predicted CAP Spend</span>
-                <div class="kpi-num" style="color:var(--brand-blue); margin-top:4px;" id="predOutCons">₹16.65M</div>
-                <div class="mini-sub" id="predOutConsFormula">At 124.06% Burn Ratio</div>
-              </div>
-              <div class="mini-card" style="flex-direction:column; align-items:flex-start; gap:4px;">
-                <span class="badge badge-red">Projected Gap / Buffer</span>
-                <div class="kpi-num" style="color:var(--accent-coral-text); margin-top:4px;" id="predOutVariance">-₹3.23M</div>
-                <div class="mini-sub" id="predOutRec">Contingency Reserve Required</div>
+              <span class="badge badge-blue" id="abpSlabForecastBadge">Next Slab Plan</span>
+            </div>
+            <div class="chart-box-tall" style="height:310px;">
+              <canvas id="chartAbpSlabTrend"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 2: Machine-Wise Next-Year ABP & Slab Progression Schedule -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title"><i class="fa-solid fa-truck-monster" style="color:#f59e0b;"></i> Machine-Wise Next Year ABP &amp; Slab Progression Schedule</div>
+              <div class="card-subtitle">Exact contractual slab-boundary split per active machine — click any active machine row to isolate its ABP &amp; Procurement list</div>
+            </div>
+          </div>
+          <div class="table-box" style="max-height:380px; overflow:auto;">
+            <table class="clean-table pl-compact-table">
+              <thead>
+                <tr>
+                  <th>M/C Sl. No. &amp; Fleet</th>
+                  <th>Current → Next Slab</th>
+                  <th>ABP Run Hrs Split</th>
+                  <th class="num">Pred. CAP Fund</th>
+                  <th class="num">Pred. FMC Spend</th>
+                  <th class="num">Non-Cap + GET</th>
+                  <th class="num">Net Balance</th>
+                </tr>
+              </thead>
+              <tbody id="tbodyAbpMachinePlan"></tbody>
+              <tfoot id="tfootAbpMachinePlan"></tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== SUB-TAB 2: ABP PROCUREMENT & VMI AVAILABILITY LIST ===== -->
+      <div class="fc-subpanel" id="abpSub-procurement">
+        <div class="fc-mini-filter-row">
+          <select id="abpProcSpendCat" class="pl-select" title="Spend Category">
+            <option value="ALL">All Spend Types (CAP + Non-Cap + GET)</option>
+            <option value="Cap Consumption">CAP (FMC)</option>
+            <option value="NON-Cap Consumption">NON-CAP</option>
+            <option value="GET">GET</option>
+          </select>
+          <select id="abpProcSubCat" class="pl-select" title="Spare Sub-Category">
+            <option value="ALL">All Spare Sub-Categories</option>
+            <option value="Maintenance Consumable">Maintenance Consumable</option>
+            <option value="Non OEM Spare">Non OEM Spare</option>
+            <option value="Operational Impact">Operational Impact</option>
+            <option value="GET / Wear Part">GET / Wear Part</option>
+          </select>
+          <select id="abpProcAction" class="pl-select" title="VMI Action">
+            <option value="ALL">All VMI Status</option>
+            <option value="ORDER NOW">ORDER NOW (Deficit)</option>
+            <option value="VERIFY STOCK">VERIFY STOCK</option>
+            <option value="PLAN REORDER">PLAN REORDER</option>
+            <option value="IN STOCK">IN STOCK</option>
+          </select>
+          <input type="text" id="abpProcSearch" class="pl-input" style="flex:1; min-width:190px; height:30px; font-size:11.5px;" placeholder="Search UMC, material description, or target slab..." />
+          <span class="badge badge-blue" id="abpProcCountBadge">0 UMCs</span>
+        </div>
+
+        <div class="pl-kpi-grid" id="abpProcKpis"></div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title"><i class="fa-solid fa-boxes-packing" style="color:#10b981;"></i> Next-Year &amp; Upcoming-Slab Procurement Plan with VMI Availability</div>
+              <div class="card-subtitle">Click any material row to inspect its machine-wise &amp; slab-wise life in the Part Life tab before ordering</div>
+            </div>
+          </div>
+          <div class="table-box" style="max-height:460px; overflow:auto;">
+            <table class="clean-table pl-compact-table">
+              <thead>
+                <tr>
+                  <th>Material (UMC &amp; Desc)</th>
+                  <th>Sub-Cat / Type</th>
+                  <th>Planning Basis &amp; Slab</th>
+                  <th class="num">Avg / High Life</th>
+                  <th class="num">ABP Qty</th>
+                  <th class="num">VMI Avail.</th>
+                  <th class="num">Net Order</th>
+                  <th class="num">Est. Order Cost</th>
+                  <th>VMI Action</th>
+                </tr>
+              </thead>
+              <tbody id="tbodyAbpProcurement"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== SUB-TAB 3: ENGINE BACKTEST VALIDATION & MANUAL WHAT-IF CALCULATOR ===== -->
+      <div class="fc-subpanel" id="abpSub-backtest">
+        <!-- Historical Engine Match Verification (Previous Years & Previous Slabs) -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title"><i class="fa-solid fa-check-double" style="color:#10b981;"></i> Engine Historical Validation — Actual vs. Predicted Match</div>
+              <div class="card-subtitle">Proves that the ABP engine's Run Hrs × Cost/Hr × Parity &amp; calibrated burn rates match historical Years and Slabs</div>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <div class="segmented" id="abpBacktestPills">
+                <button class="seg-btn active" data-abpbt="year" type="button">Year-wise Match</button>
+                <button class="seg-btn" data-abpbt="slab" type="button">Slab-wise Match</button>
               </div>
             </div>
+          </div>
+          <div class="ml-mf-summary-strip" id="abpBacktestSummary" style="margin-bottom:8px;"></div>
+          <div class="grid-2">
+            <div class="chart-box-tall" style="height:290px;">
+              <canvas id="chartAbpBacktest"></canvas>
+            </div>
+            <div class="table-box" style="max-height:290px; overflow:auto;">
+              <table class="clean-table pl-compact-table">
+                <thead>
+                  <tr>
+                    <th>Period</th>
+                    <th class="num">Run Hrs</th>
+                    <th class="num">Act. Fund</th>
+                    <th class="num">Eng. Fund</th>
+                    <th class="num">Fund Match</th>
+                    <th class="num">Act. FMC</th>
+                    <th class="num">Eng. FMC</th>
+                    <th class="num">FMC Match</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyAbpBacktest"></tbody>
+                <tfoot id="tfootAbpBacktest"></tfoot>
+              </table>
+            </div>
+          </div>
+        </div>
 
+        <!-- Single-Unit Manual What-If Slab Calculator (Preserved from CAP Forecast) -->
+        <div class="card">
+          <div class="card-head">
             <div>
-              <div style="font-size:13.5px; font-weight:700; margin-bottom:10px; color:var(--text-primary);">
-                High-Impact UMC Spares Recommended for Pre-Provisioning
+              <div class="card-title"><i class="fa-solid fa-calculator" style="color:var(--brand-blue);"></i> Single-Unit Ad-Hoc Slab What-If Calculator</div>
+              <div class="card-subtitle">Override Run Hours, Cost/Hr, USD Parity, or Burn Ratio for any single machine slab scenario</div>
+            </div>
+            <button class="btn btn-secondary btn-sm" id="btnResetForecast" type="button">
+              <i class="fa-solid fa-rotate-left"></i> Reset Parameters
+            </button>
+          </div>
+          <div class="forecast-layout">
+            <div class="forecast-form">
+              <div style="font-size:13.5px; font-weight:700; color:var(--text-primary); margin-bottom:2px;">
+                Forecast Parameters
               </div>
-              <div class="table-box" style="max-height:260px; overflow-y:auto;">
-                <table class="clean-table">
-                  <thead>
-                    <tr>
-                      <th>UMC / Material</th>
-                      <th>Part Description</th>
-                      <th>Peak Slab</th>
-                      <th class="num">Historical Spend</th>
-                      <th class="num">VMI Stock</th>
-                      <th>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody id="tbodyPredRecommendations"></tbody>
-                </table>
+              <div class="form-field">
+                <label for="predDumper">Target Equipment Unit</label>
+                <select id="predDumper"></select>
+              </div>
+              <div class="form-field">
+                <label for="predSlabPreset">HMR Slab Rate Preset</label>
+                <select id="predSlabPreset">
+                  <option value="1430|1.77|5000">HD785-7 SLAB 4 (15k–20k) • ₹1,430/Hr</option>
+                  <option value="1723|1.79|5000">HD785-7 SLAB 5 (20k–25k) • ₹1,723/Hr</option>
+                  <option value="1329|1.89|5000">HD785-7 SLAB 6 (25k–30k) • ₹1,329/Hr</option>
+                  <option value="805|1.99|5000">HD785-7 SLAB 7 (30k–35k) • ₹805/Hr</option>
+                  <option value="2251|2.09|5000" selected>HD785-7 SLAB 8 (35k–40k) • ₹2,251/Hr</option>
+                  <option value="2983|2.09|5000">HD785-7 SLAB 9 (40k–45k) • ₹2,983/Hr</option>
+                  <option value="2058|2.09|3000">D275A-5R SLAB 7 (18k–21k) • ₹2,058/Hr</option>
+                  <option value="2213|2.09|5000">WA900-3E0 SLAB 4 (15k–20k) • ₹2,213/Hr</option>
+                  <option value="1395|2.09|3500">WD600-3 SLAB 5 (14k–17.5k) • ₹1,395/Hr</option>
+                  <option value="551|2.09|3000">GD825A-2 SLAB 3 (6k–9k) • ₹551/Hr</option>
+                  <option value="251|2.09|3000">HD465-7E0 SLAB 3 (6k–9k) • ₹251/Hr</option>
+                </select>
+              </div>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <div class="form-field">
+                  <label for="predRunHrs">Projected Run Hrs</label>
+                  <input type="number" id="predRunHrs" value="5000" min="100" max="20000" step="100" />
+                </div>
+                <div class="form-field">
+                  <label for="predCostHr">Cost / Hour (₹)</label>
+                  <input type="number" id="predCostHr" value="1329" min="50" max="5000" step="10" />
+                </div>
+              </div>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <div class="form-field">
+                  <label for="predParity">Parity Factor</label>
+                  <input type="number" id="predParity" value="2.02" min="0.5" max="5.0" step="0.01" />
+                </div>
+                <div class="form-field">
+                  <label for="predBurnRatio">Burn Ratio (%)</label>
+                  <input type="number" id="predBurnRatio" value="124.06" min="50" max="250" step="1" />
+                </div>
+              </div>
+              <button class="btn btn-primary" id="btnRunPrediction" style="width:100%; margin-top:4px;">
+                <i class="fa-solid fa-calculator"></i> Recalculate Forecast
+              </button>
+            </div>
+
+            <div style="display:flex; flex-direction:column; gap:18px;">
+              <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:14px;">
+                <div class="mini-card" style="flex-direction:column; align-items:flex-start; gap:4px;">
+                  <span class="badge badge-green">Projected CAP Budget</span>
+                  <div class="kpi-num" style="color:var(--accent-green-text); margin-top:4px;" id="predOutCapVal">₹13.42M</div>
+                  <div class="mini-sub" id="predOutCapFormula">5,000 Hrs × ₹1,329 × 2.02</div>
+                </div>
+                <div class="mini-card" style="flex-direction:column; align-items:flex-start; gap:4px;">
+                  <span class="badge badge-blue">Predicted CAP Spend</span>
+                  <div class="kpi-num" style="color:var(--brand-blue); margin-top:4px;" id="predOutCons">₹16.65M</div>
+                  <div class="mini-sub" id="predOutConsFormula">At 124.06% Burn Ratio</div>
+                </div>
+                <div class="mini-card" style="flex-direction:column; align-items:flex-start; gap:4px;">
+                  <span class="badge badge-red">Projected Gap / Buffer</span>
+                  <div class="kpi-num" style="color:var(--accent-coral-text); margin-top:4px;" id="predOutVariance">-₹3.23M</div>
+                  <div class="mini-sub" id="predOutRec">Contingency Reserve Required</div>
+                </div>
+              </div>
+
+              <div>
+                <div style="font-size:13.5px; font-weight:700; margin-bottom:10px; color:var(--text-primary);">
+                  High-Impact UMC Spares Recommended for Pre-Provisioning
+                </div>
+                <div class="table-box" style="max-height:260px; overflow-y:auto;">
+                  <table class="clean-table">
+                    <thead>
+                      <tr>
+                        <th>UMC / Material</th>
+                        <th>Part Description</th>
+                        <th>Peak Slab</th>
+                        <th class="num">Historical Spend</th>
+                        <th class="num">VMI Stock</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody id="tbodyPredRecommendations"></tbody>
+                  </table>
+                </div>
               </div>
             </div>
           </div>
@@ -1654,8 +1875,8 @@
           <button class="fc-subtab-btn" data-fcsub="benchmark">
             <i class="fa-solid fa-scale-balanced"></i> Life Benchmark
           </button>
-          <button class="fc-subtab-btn" data-fcsub="procurement">
-            <i class="fa-solid fa-cart-flatbed"></i> Procurement &amp; VMI
+          <button class="fc-subtab-btn" type="button" onclick="window.__switchView('forecast')" title="Open unified ABP & Next-Slab Forecast + Procurement & VMI tab">
+            <i class="fa-solid fa-wand-magic-sparkles"></i> ABP &amp; Procurement <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:9px;opacity:0.75;"></i>
           </button>
         </div>
 
@@ -2592,13 +2813,14 @@
     </div>
   </aside>
 
-  <script src="data/dashboard_data.js?v=10.9"></script>
-  <script src="assets/js/core/app.js?v=10.9"></script>
-  <script src="assets/js/ai/ai_trend_planner.js?v=10.9"></script>
-  <script src="assets/js/ai/material_life_tracker.js?v=10.9"></script>
-  <script src="assets/js/ai/fleet_material_consumption.js?v=10.9"></script>
-  <script src="assets/js/ai/part_life_explorer.js?v=10.9"></script>
-  <script src="assets/js/ai/recon_query_engine.js?v=10.9"></script>
-  <script src="assets/js/ai/chatbot.js?v=10.9"></script>
+  <script src="data/dashboard_data.js?v=11.0"></script>
+  <script src="assets/js/core/app.js?v=11.0"></script>
+  <script src="assets/js/ai/ai_trend_planner.js?v=11.0"></script>
+  <script src="assets/js/ai/material_life_tracker.js?v=11.0"></script>
+  <script src="assets/js/ai/fleet_material_consumption.js?v=11.0"></script>
+  <script src="assets/js/ai/part_life_explorer.js?v=11.0"></script>
+  <script src="assets/js/ai/abp_forecast_engine.js?v=11.0"></script>
+  <script src="assets/js/ai/recon_query_engine.js?v=11.0"></script>
+  <script src="assets/js/ai/chatbot.js?v=11.0"></script>
 </body>
 </html>

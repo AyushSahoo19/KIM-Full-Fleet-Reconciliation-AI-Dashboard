@@ -384,11 +384,11 @@
       render();
     });
 
-    // 3 Sub-Tabs
-    document.querySelectorAll('#fcSubTabs .fc-subtab-btn').forEach(btn => {
+    // Sub-Tabs (strictly those with data-fcsub)
+    document.querySelectorAll('#fcSubTabs .fc-subtab-btn[data-fcsub]').forEach(btn => {
       btn.addEventListener('click', () => {
         fcState.subTab = btn.getAttribute('data-fcsub');
-        document.querySelectorAll('#fcSubTabs .fc-subtab-btn').forEach(b => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('#fcSubTabs .fc-subtab-btn[data-fcsub]').forEach(b => b.classList.toggle('active', b === btn));
         document.querySelectorAll('#view-fleet-consumption .fc-subpanel').forEach(p =>
           p.classList.toggle('active', p.id === `fcSub-${fcState.subTab}`)
         );

@@ -160,6 +160,9 @@
       if ((viewId === 'part-life-explorer' || viewId === 'all') && window.KIM_PART_LIFE) {
         window.KIM_PART_LIFE.onViewActivated();
       }
+      if ((viewId === 'forecast' || viewId === 'all') && window.KIM_ABP_FORECAST) {
+        window.KIM_ABP_FORECAST.onViewActivated();
+      }
     });
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -662,6 +665,9 @@
     }
     if (window.KIM_PART_LIFE) {
       window.KIM_PART_LIFE.syncFromDashboard(state);
+    }
+    if (window.KIM_ABP_FORECAST) {
+      window.KIM_ABP_FORECAST.syncFromDashboard(state);
     }
     window.dispatchEvent(new CustomEvent('kim-dashboard-updated'));
   }
