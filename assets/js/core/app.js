@@ -157,6 +157,9 @@
       if ((viewId === 'fleet-consumption' || viewId === 'all') && window.KIM_FLEET_CONSUMPTION) {
         window.KIM_FLEET_CONSUMPTION.onViewActivated();
       }
+      if ((viewId === 'part-life-explorer' || viewId === 'all') && window.KIM_PART_LIFE) {
+        window.KIM_PART_LIFE.onViewActivated();
+      }
     });
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -656,6 +659,9 @@
     }
     if (window.KIM_FLEET_CONSUMPTION) {
       window.KIM_FLEET_CONSUMPTION.syncFromDashboard(state);
+    }
+    if (window.KIM_PART_LIFE) {
+      window.KIM_PART_LIFE.syncFromDashboard(state);
     }
     window.dispatchEvent(new CustomEvent('kim-dashboard-updated'));
   }
@@ -2244,9 +2250,12 @@
             : (u.category === 'NON-Cap Consumption' ? 'pl-act-verify' : 'badge-blue');
           const catLbl = u.category === 'Cap Consumption' ? 'CAP' : (u.category === 'NON-Cap Consumption' ? 'NON-CAP' : 'GET');
           return `
-            <tr>
+            <tr class="clickable" data-open-ple="${escHtml(u.material)}" title="Click to open ${escHtml(u.material)} Life &amp; Benchmark across all Machines and Slabs">
               <td>
-                <strong style="font-size:11px;">${escHtml(u.material)}</strong>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+                  <strong style="font-size:11px;color:var(--brand-blue);">${escHtml(u.material)}</strong>
+                  <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:9px;color:var(--brand-blue);opacity:0.75;"></i>
+                </div>
                 <div style="max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:var(--text-secondary);" title="${escHtml(u.description)}">${escHtml(u.description)}</div>
               </td>
               <td>
@@ -2261,6 +2270,15 @@
             </tr>
           `;
         }).join('');
+
+        umcTbody.querySelectorAll('tr[data-open-ple]').forEach(tr => {
+          tr.addEventListener('click', () => {
+            const mat = tr.getAttribute('data-open-ple');
+            if (mat && window.KIM_PART_LIFE) {
+              window.KIM_PART_LIFE.openMaterial(mat, 'analytics');
+            }
+          });
+        });
       }
     }
 

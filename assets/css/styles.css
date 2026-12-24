@@ -2798,6 +2798,28 @@ body.dark-mode .fc-subtab-btn:hover {
   color: #fff;
 }
 
+/* Part Life Explorer — 5-Column Responsive KPI Strip */
+.ple-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ple-kpi-grid > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 1200px) {
+  .ple-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 760px) {
+  .ple-kpi-grid { grid-template-columns: repeat(1, minmax(0, 1fr)); }
+}
+
 @media (max-width: 1160px) {
   .sy-top-split,
   .sy-sec3-split,

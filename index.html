@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=10.7" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=10.8" />
   <link rel="stylesheet" href="assets/css/chatbot.css?v=9.1" />
 </head>
 <body>
@@ -80,6 +80,9 @@
         </button>
         <button class="tab-btn" data-view="material-life" title="Material / Spare Life Tracking (HMR & Days) & VMI Reorder Planner">
           <i class="fa-solid fa-heart-pulse"></i> Material Life
+        </button>
+        <button class="tab-btn" data-view="part-life-explorer" title="Part Life Explorer — Individual Material Life Across Machines & Slabs">
+          <i class="fa-solid fa-magnifying-glass-chart"></i> Part Life
         </button>
         <button class="tab-btn" data-view="all" title="Show all sections on one continuous page">
           <i class="fa-solid fa-layer-group"></i> Full Report
@@ -598,7 +601,7 @@
               <table class="clean-table pl-compact-table">
                 <thead>
                   <tr>
-                    <th>UMC / Material</th>
+                    <th>UMC / Material (Click for Life)</th>
                     <th>Spare Sub-Category</th>
                     <th class="num">POs / Qty</th>
                     <th class="num">Spend (₹)</th>
@@ -1954,6 +1957,146 @@
       </div>
     </div>
 
+    <!-- ======================================================================
+         VIEW 9: PART LIFE EXPLORER — DEDICATED MATERIAL LIFE ACROSS MACHINES & SLABS
+         (REDIRECTS HERE WHEN ANY MATERIAL IS CLICKED IN SLAB & YEAR -> SLAB BREAKDOWN)
+         ====================================================================== -->
+    <div class="view-panel" id="view-part-life-explorer" data-view-panel="part-life-explorer">
+      <!-- Top Clean Search & Control Bar -->
+      <div class="fc-top-bar" style="flex-wrap:wrap;">
+        <div style="display:flex; align-items:center; gap:8px; flex:1 1 360px; min-width:0;">
+          <button class="btn btn-soft btn-sm" id="btnPleBackToAnalytics" type="button" style="height:32px;" title="Return to Slab &amp; Year">
+            <i class="fa-solid fa-arrow-left"></i> Slab &amp; Year
+          </button>
+          <div style="display:flex; gap:6px; flex:1; min-width:200px;">
+            <input type="text" id="pleSearchInput" class="pl-input" style="height:32px; flex:1; font-size:12px;" placeholder="Search by UMC code or material name (e.g., 600-319-4540I., CARTRIDGE, FILTER)..." />
+            <button class="btn btn-primary btn-sm" id="btnPleSearch" type="button" style="height:32px; padding:0 14px;">
+              <i class="fa-solid fa-magnifying-glass"></i> Search
+            </button>
+          </div>
+        </div>
+
+        <div class="fc-filter-inline">
+          <div class="segmented" id="pleUnitPills" title="Toggle Material Life between Hours (HMR) and Days">
+            <button class="seg-btn active" data-pleu="hmr" type="button">Hours (HMR)</button>
+            <button class="seg-btn" data-pleu="days" type="button">Days</button>
+          </div>
+          <select id="pleCohortFilter" class="pl-select" style="height:32px; font-size:11.5px;" title="Filter by Fleet Cohort">
+            <option value="ALL">All Cohorts (Old &amp; New)</option>
+            <option value="Old Fleet">Old Fleet (13)</option>
+            <option value="New Fleet">New Fleet (8)</option>
+          </select>
+          <button class="btn btn-soft btn-sm" id="btnPleExportCsv" type="button" style="height:32px;" title="Export Material Machine Life CSV">
+            <i class="fa-solid fa-file-csv"></i> CSV
+          </button>
+        </div>
+      </div>
+
+      <!-- Quick Suggestions / Search Matches Bar -->
+      <div class="fc-mc-tabs-bar" id="pleSuggestions" style="margin-bottom:0;"></div>
+
+      <!-- Selected Material Identity Banner -->
+      <div class="card" id="pleMaterialBanner" style="padding:14px 18px;"></div>
+
+      <!-- 5 Benchmarked Life KPIs -->
+      <div class="ple-kpi-grid" id="pleKpiGrid"></div>
+
+      <!-- Row 1: Machine-Wise Life (HMR/Days) vs Benchmark | Slab-Wise Life (SLAB 1–9) -->
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title" id="pleMachineChartTitle"><i class="fa-solid fa-truck-monster" style="color:var(--brand-blue);"></i> Material Life Across Each Machine (Hours / HMR) vs. Benchmark</div>
+              <div class="card-subtitle">Compare Highest, Average &amp; Lowest life achieved on every machine against the Fleet Benchmark line</div>
+            </div>
+          </div>
+          <div class="chart-box-tall" style="height:310px;">
+            <canvas id="chartPleMachineLife"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title" id="pleSlabChartTitle"><i class="fa-solid fa-layer-group" style="color:#10b981;"></i> Material Life Across Different Slabs (Hours / HMR)</div>
+              <div class="card-subtitle">Track how component life behaves across SLAB 1–9 with Highest, Avg &amp; Lowest life bars</div>
+            </div>
+          </div>
+          <div class="chart-box-tall" style="height:310px;">
+            <canvas id="chartPleSlabLife"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Row 2: Machine-Wise Spend & Qty Chart | Machine-Wise Life Benchmark Table -->
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title"><i class="fa-solid fa-chart-column" style="color:#f59e0b;"></i> Machine-Wise Consumption Spend &amp; Quantity</div>
+              <div class="card-subtitle">Compare total spend (₹) and replacement volume across machines consuming this part</div>
+            </div>
+          </div>
+          <div class="chart-box-tall" style="height:290px;">
+            <canvas id="chartPleMachineSpendFreq"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title"><i class="fa-solid fa-scale-balanced" style="color:var(--brand-blue);"></i> Machine-Wise Life &amp; Benchmark Ledger</div>
+              <div class="card-subtitle">Exact Highest, Average &amp; Lowest life per machine with % of Fleet Benchmark</div>
+            </div>
+          </div>
+          <div class="table-box" style="max-height:290px; overflow:auto;">
+            <table class="clean-table pl-compact-table">
+              <thead>
+                <tr>
+                  <th>Machine (M/C)</th>
+                  <th>Active Slabs</th>
+                  <th class="num">POs / Qty</th>
+                  <th class="num" id="pleColHigh">High (HMR)</th>
+                  <th class="num" id="pleColAvg">Avg (HMR)</th>
+                  <th class="num" id="pleColLow">Low (HMR)</th>
+                  <th class="num">vs Bench</th>
+                  <th class="num">Spend</th>
+                </tr>
+              </thead>
+              <tbody id="tbodyPleMachineTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Row 3: Chronological Replacement History Audit Log -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title"><i class="fa-solid fa-clock-rotate-left" style="color:#8b5cf6;"></i> Replacement History &amp; Realized Life Intervals</div>
+            <div class="card-subtitle">Chronological invoice-level replacement log showing exact HMR at issue and realized hours/days of life</div>
+          </div>
+          <span class="badge badge-blue" id="pleEventCountBadge">0 Events</span>
+        </div>
+        <div class="table-box" style="max-height:310px; overflow:auto;">
+          <table class="clean-table pl-compact-table">
+            <thead>
+              <tr>
+                <th>Machine</th>
+                <th>Slab</th>
+                <th>Invoice Date</th>
+                <th class="num">HMR at Issue</th>
+                <th class="num">Realized Life (HMR / Days)</th>
+                <th class="num">Qty</th>
+                <th class="num">Spend (₹)</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyPleEvents"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
     </main>
     </div>
   </div>
@@ -2449,12 +2592,13 @@
     </div>
   </aside>
 
-  <script src="data/dashboard_data.js?v=10.7"></script>
-  <script src="assets/js/core/app.js?v=10.7"></script>
-  <script src="assets/js/ai/ai_trend_planner.js?v=10.7"></script>
-  <script src="assets/js/ai/material_life_tracker.js?v=10.7"></script>
-  <script src="assets/js/ai/fleet_material_consumption.js?v=10.7"></script>
-  <script src="assets/js/ai/recon_query_engine.js?v=10.7"></script>
-  <script src="assets/js/ai/chatbot.js?v=10.7"></script>
+  <script src="data/dashboard_data.js?v=10.8"></script>
+  <script src="assets/js/core/app.js?v=10.8"></script>
+  <script src="assets/js/ai/ai_trend_planner.js?v=10.8"></script>
+  <script src="assets/js/ai/material_life_tracker.js?v=10.8"></script>
+  <script src="assets/js/ai/fleet_material_consumption.js?v=10.8"></script>
+  <script src="assets/js/ai/part_life_explorer.js?v=10.8"></script>
+  <script src="assets/js/ai/recon_query_engine.js?v=10.8"></script>
+  <script src="assets/js/ai/chatbot.js?v=10.8"></script>
 </body>
 </html>
