@@ -27,8 +27,15 @@
     procAction: 'ALL',
     procSearch: '',
     // Visual & Modal states
-    rightChartMode: 'slab',  // 'slab' | 'fleet'
-    btMode: 'year',          // 'year' | 'slab'
+    rightChartMode: 'slab',      // 'slab' | 'fleet'
+    btMode: 'year',              // 'year' | 'slab'
+    btCat: 'cap_fmc',            // 'cap_fmc' | 'non_cap' | 'get' | 'all_spend'
+    valTab: 'history',           // 'history' | 'assumptions'
+    catModalType: 'Cap Consumption',
+    catModalMc: 'ALL',
+    catModalSlab: 'ALL',
+    periodModalCtx: null,
+    periodModalCat: 'ALL',
     currencyMode: 'M',
     darkMode: false,
     lastRes: null,
@@ -402,9 +409,13 @@
     const finalizeBt = (rows) => rows.map(g => {
       const actTotal = g.actFmc + g.actNonCap + g.actGet;
       const predTotal = g.predFmc + g.predNonCap + g.predGet;
-      const fundAcc = g.actFund > 0 ? Math.max(0, 100 - (Math.abs(g.actFund - g.predFund) / g.actFund) * 100) : 100;
-      const spendAcc = g.actFmc > 0 ? Math.max(0, 100 - (Math.abs(g.actFmc - g.predFmc) / g.actFmc) * 100) : 100;
-      return { ...g, actTotal, predTotal, fundAcc, spendAcc };
+      const acc = (act, pred) => act > 0 ? Math.max(0, 100 - (Math.abs(act - pred) / act) * 100) : (pred <= 0 ? 100 : 0);
+      const fundAcc = acc(g.actFund, g.predFund);
+      const spendAcc = acc(g.actFmc, g.predFmc);
+      const nonCapAcc = acc(g.actNonCap, g.predNonCap);
+      const getAcc = acc(g.actGet, g.predGet);
+      const totalAcc = acc(actTotal, predTotal);
+      return { ...g, actTotal, predTotal, fundAcc, spendAcc, nonCapAcc, getAcc, totalAcc };
     });
 
     const yearlyHistory = finalizeBt(Object.values(btByYear).sort((a, b) => yearNum(a.key) - yearNum(b.key)));
@@ -414,8 +425,18 @@
     const totPredFund = yearlyHistory.reduce((s, r) => s + r.predFund, 0);
     const totActFmc = yearlyHistory.reduce((s, r) => s + r.actFmc, 0);
     const totPredFmc = yearlyHistory.reduce((s, r) => s + r.predFmc, 0);
-    const overallFundMatchPct = totActFund > 0 ? Math.max(0, 100 - (Math.abs(totActFund - totPredFund) / totActFund) * 100) : 100;
-    const overallSpendMatchPct = totActFmc > 0 ? Math.max(0, 100 - (Math.abs(totActFmc - totPredFmc) / totActFmc) * 100) : 100;
+    const totActNonCap = yearlyHistory.reduce((s, r) => s + r.actNonCap, 0);
+    const totPredNonCap = yearlyHistory.reduce((s, r) => s + r.predNonCap, 0);
+    const totActGet = yearlyHistory.reduce((s, r) => s + r.actGet, 0);
+    const totPredGet = yearlyHistory.reduce((s, r) => s + r.predGet, 0);
+    const totActAll = totActFmc + totActNonCap + totActGet;
+    const totPredAll = totPredFmc + totPredNonCap + totPredGet;
+    const pctAcc = (a, p) => a > 0 ? Math.max(0, 100 - (Math.abs(a - p) / a) * 100) : 100;
+    const overallFundMatchPct = pctAcc(totActFund, totPredFund);
+    const overallSpendMatchPct = pctAcc(totActFmc, totPredFmc);
+    const overallNonCapMatchPct = pctAcc(totActNonCap, totPredNonCap);
+    const overallGetMatchPct = pctAcc(totActGet, totPredGet);
+    const overallTotalMatchPct = pctAcc(totActAll, totPredAll);
 
     // ---- 2. 3-PILLAR BOTTOM-UP MATERIAL BOM + MACHINE-WISE ABP SCHEDULE ----
     const hrsScale = (Number(abpState.runHrsPct) || 100) / 100;
@@ -438,7 +459,9 @@
           totalCycles: 0,
           drivers: new Set(),
           targetSlabs: new Set(),
-          targetUnits: new Set()
+          targetUnits: new Set(),
+          byMc: {},
+          bySlab: {}
         };
       }
       const g = bomMap[mat];
@@ -447,6 +470,8 @@
       g.drivers.add(driver);
       g.targetSlabs.add(slabName);
       g.targetUnits.add(mc);
+      g.byMc[mc] = (g.byMc[mc] || 0) + rawQty;
+      g.bySlab[slabName] = (g.bySlab[slabName] || 0) + rawQty;
       if (!g.umcNo && meta.umcNo) g.umcNo = meta.umcNo;
       if (g.unitRate <= 0 && meta.unitRate > 0) g.unitRate = meta.unitRate;
     };
@@ -499,6 +524,7 @@
 
       // Exact Contractual CAP Fund + Maturity-Calibrated Trend baseline per machine
       let projFund = 0, trendFmc = 0, trendNonCap = 0, trendGet = 0;
+      let wRateSum = 0, wBurnSum = 0, wNonCapHrSum = 0, wGetHrSum = 0, wHrsSum = 0;
       segments.forEach(seg => {
         const rate = model.lookupCostHr(coh, u.model, seg.slab);
         const segFund = seg.hrs * rate * effParity;
@@ -506,11 +532,23 @@
         const segFmc = segFund > 0 ? segFund * prof.burnRatio : seg.hrs * prof.fmcPerHr;
         seg.rate = rate;
         seg.fund = segFund;
+        seg.burnRatio = prof.burnRatio;
+        seg.nonCapPerHr = prof.nonCapPerHr;
+        seg.getPerHr = prof.getPerHr;
+        wRateSum += rate * seg.hrs;
+        wBurnSum += prof.burnRatio * seg.hrs;
+        wNonCapHrSum += prof.nonCapPerHr * seg.hrs;
+        wGetHrSum += prof.getPerHr * seg.hrs;
+        wHrsSum += seg.hrs;
         projFund += segFund;
         trendFmc += segFmc;
         trendNonCap += seg.hrs * prof.nonCapPerHr;
         trendGet += seg.hrs * prof.getPerHr;
       });
+      const avgCostHr = wHrsSum > 0 ? wRateSum / wHrsSum : 0;
+      const avgBurnRatio = wHrsSum > 0 ? wBurnSum / wHrsSum : 1;
+      const avgNonCapPerHr = wHrsSum > 0 ? wNonCapHrSum / wHrsSum : 0;
+      const avgGetPerHr = wHrsSum > 0 ? wGetHrSum / wHrsSum : 0;
 
       // Bottom-Up 3-Pillar Material Spend for this machine (HMR Life Cycle + Peer Slab + Yearly Trend)
       let bomFmc = 0, bomNonCap = 0, bomGet = 0;
@@ -624,8 +662,13 @@
         nextSlab: `SLAB ${nextIdx}`,
         hrsToNext,
         daysToNext,
+        baseAnnual,
         projHrs,
         effParity,
+        avgCostHr,
+        avgBurnRatio,
+        avgNonCapPerHr,
+        avgGetPerHr,
         segments,
         projFund,
         projFmc,
@@ -703,8 +746,12 @@
           highHmr,
           avgDays,
           slabsTxt: Array.from(p.targetSlabs).sort((a, b) => slabNum(a) - slabNum(b)).join(', '),
+          targetSlabsList: Array.from(p.targetSlabs).sort((a, b) => slabNum(a) - slabNum(b)),
           unitsCount: p.targetUnits.size,
-          targetUnitsList: Array.from(p.targetUnits).sort()
+          targetUnitsList: Array.from(p.targetUnits).sort(),
+          rawQtyTotal: p.rawQty,
+          byMc: p.byMc,
+          bySlab: p.bySlab
         };
       });
 
@@ -818,6 +865,9 @@
       slabHistory,
       overallFundMatchPct,
       overallSpendMatchPct,
+      overallNonCapMatchPct,
+      overallGetMatchPct,
+      overallTotalMatchPct,
       allBomItems,
       procRows,
       actionCounts,
@@ -971,38 +1021,47 @@
       : (abpState.burnMode === 'slab_calibrated' ? 'Maturity Slab Trend'
         : (abpState.burnMode === 'contractual' ? '100% CAP Ceiling' : 'Conservative +10%'));
 
-    // 4. 5 Executive ABP KPIs
+    // 4. 5 Executive ABP KPIs (Clickable for Category & Period Breakdowns!)
     const kpiEl = document.getElementById('abpKpiGrid');
     if (kpiEl) {
       const utilPct = res.abpTotals.fund > 0 ? (res.abpTotals.fmc / res.abpTotals.fund) * 100 : 0;
       const isSurplus = res.abpTotals.net >= 0;
       kpiEl.innerHTML = `
-        <div class="pl-kpi-card pl-accent-green">
+        <div class="pl-kpi-card pl-accent-green abp-kpi-clickable" id="abpKpiFundCard" title="Click to inspect full projected ABP breakdown across machines, slabs & materials">
           <div class="pl-kpi-top"><span>Predicted CAP Fund (${esc(horizonLbl)})</span><i class="fa-solid fa-sack-dollar"></i></div>
           <div class="pl-kpi-val" style="color:#059669;">${fmtCur(res.abpTotals.fund)}</div>
-          <div class="pl-kpi-sub">${fmtNum(res.abpTotals.hrs)} Run Hrs • ${res.activePlans.length} active unit(s) • <strong>${res.overallFundMatchPct.toFixed(1)}%</strong> match</div>
+          <div class="pl-kpi-sub">${fmtNum(res.abpTotals.hrs)} Run Hrs • ${res.activePlans.length} unit(s) • <strong>${res.overallFundMatchPct.toFixed(1)}%</strong> match ↗</div>
         </div>
-        <div class="pl-kpi-card pl-accent-blue">
+        <div class="pl-kpi-card pl-accent-blue abp-kpi-clickable" id="abpKpiFmcCard" title="Click to open FMC (CAP) machine-wise, slab-wise & material VMI breakdown">
           <div class="pl-kpi-top"><span>Predicted CAP Spend (FMC)</span><i class="fa-solid fa-bolt"></i></div>
           <div class="pl-kpi-val" style="color:var(--brand-blue);">${fmtCur(res.abpTotals.fmc)}</div>
-          <div class="pl-kpi-sub">${utilPct.toFixed(1)}% util. • <strong>${esc(modeTag)}</strong> (${res.procSummary.lifeDriverCount} Exact-HMR)</div>
+          <div class="pl-kpi-sub">${utilPct.toFixed(1)}% util. • <strong>${esc(modeTag)}</strong> • <span style="color:var(--brand-blue);font-weight:700;">Inspect FMC ↗</span></div>
         </div>
-        <div class="pl-kpi-card pl-accent-amber">
+        <div class="pl-kpi-card pl-accent-amber abp-kpi-clickable" id="abpKpiNonCapGetCard" title="Click to inspect Non-Cap & GET breakdown by machine, slab & material">
           <div class="pl-kpi-top"><span>Predicted Non-Cap &amp; GET</span><i class="fa-solid fa-wrench"></i></div>
           <div class="pl-kpi-val">${fmtCur(res.abpTotals.nonCap + res.abpTotals.get)}</div>
-          <div class="pl-kpi-sub">Non-Cap ${fmtCur(res.abpTotals.nonCap)} • GET ${fmtCur(res.abpTotals.get)} • All: <strong>${fmtCur(res.abpTotals.total)}</strong></div>
+          <div class="abp-kpi-mini-pills">
+            <button type="button" class="abp-kpi-mini-pill" id="abpBtnDrillNonCap">Non-Cap ${fmtCur(res.abpTotals.nonCap)} ↗</button>
+            <button type="button" class="abp-kpi-mini-pill" id="abpBtnDrillGet">GET ${fmtCur(res.abpTotals.get)} ↗</button>
+          </div>
         </div>
-        <div class="pl-kpi-card ${isSurplus ? 'pl-accent-green' : 'pl-accent-red'}">
+        <div class="pl-kpi-card ${isSurplus ? 'pl-accent-green' : 'pl-accent-red'} abp-kpi-clickable" id="abpKpiNetCard" title="Click to inspect All-Category spend & net CAP balance breakdown">
           <div class="pl-kpi-top"><span>Projected Net CAP Balance</span><i class="fa-solid fa-scale-unbalanced"></i></div>
           <div class="pl-kpi-val" style="color:${isSurplus ? '#059669' : '#dc2626'};">${fmtCur(res.abpTotals.net)}</div>
-          <div class="pl-kpi-sub">${isSurplus ? 'Projected CAP Surplus' : 'Projected CAP Overrun Buffer'}</div>
+          <div class="pl-kpi-sub">${isSurplus ? 'Projected CAP Surplus' : 'Projected CAP Overrun Buffer'} • All BOM ${fmtCur(res.abpTotals.total)} ↗</div>
         </div>
-        <div class="pl-kpi-card pl-accent-red" id="abpKpiJumpProc" style="cursor:pointer;" title="Jump to Materials & VMI Procurement Plan below">
+        <div class="pl-kpi-card pl-accent-red abp-kpi-clickable" id="abpKpiJumpProc" title="Jump to Materials & VMI Procurement Plan below">
           <div class="pl-kpi-top"><span>Procurement &amp; VMI Action</span><i class="fa-solid fa-boxes-packing"></i></div>
           <div class="pl-kpi-val">${fmtNum(res.procSummary.allOrderNowCount)} ORDER NOW</div>
           <div class="pl-kpi-sub">${fmtNum(res.procSummary.allProcCount)} Parts • Net Order: <strong>${fmtCur(res.procSummary.allNetOrderCost)}</strong> ↓</div>
         </div>
       `;
+      document.getElementById('abpKpiFundCard')?.addEventListener('click', () => openPeriodModal({ kind: 'projected_year', label: horizonLbl }));
+      document.getElementById('abpKpiFmcCard')?.addEventListener('click', () => openCategoryModal('Cap Consumption'));
+      document.getElementById('abpBtnDrillNonCap')?.addEventListener('click', (e) => { e.stopPropagation(); openCategoryModal('NON-Cap Consumption'); });
+      document.getElementById('abpBtnDrillGet')?.addEventListener('click', (e) => { e.stopPropagation(); openCategoryModal('GET'); });
+      document.getElementById('abpKpiNonCapGetCard')?.addEventListener('click', () => openCategoryModal('NON_CAP_GET'));
+      document.getElementById('abpKpiNetCard')?.addEventListener('click', () => openCategoryModal('ALL'));
       document.getElementById('abpKpiJumpProc')?.addEventListener('click', () => {
         document.getElementById('abpProcurementSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
@@ -1070,6 +1129,16 @@
         options: {
           responsive: true,
           maintainAspectRatio: false,
+          onHover: (evt, els) => { evt.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+          onClick: (_evt, els) => {
+            if (!els.length) return;
+            const idx = els[0].index;
+            if (idx === labels.length - 1) {
+              openPeriodModal({ kind: 'projected_year', label: `${nextLbl} (${horizonLbl})` });
+            } else if (res.yearlyHistory[idx]) {
+              openPeriodModal({ kind: 'hist_year', key: res.yearlyHistory[idx].key, label: res.yearlyHistory[idx].key });
+            }
+          },
           plugins: {
             legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10, weight: 600 } } },
             tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${fmtCur(ctx.raw)}` } }
@@ -1091,7 +1160,7 @@
 
       if (abpState.rightChartMode === 'fleet') {
         if (rTitle) rTitle.innerHTML = `<i class="fa-solid fa-truck-moving" style="color:#10b981;"></i> Fleet-Wise ABP Consumption Plan (CAP Fund vs Spend)`;
-        if (rSub) rSub.textContent = `Compare Allocated CAP Fund vs. Predicted FMC, Non-Cap & GET by equipment fleet (${horizonLbl})`;
+        if (rSub) rSub.textContent = `Click any fleet bar to inspect machine-wise, slab-wise & material VMI breakdown (${horizonLbl})`;
         const fl = res.fleetSummary;
         abpState.charts.slabTrend = new Chart(slCanvas.getContext('2d'), {
           type: 'bar',
@@ -1106,6 +1175,12 @@
           options: {
             responsive: true,
             maintainAspectRatio: false,
+            onHover: (evt, els) => { evt.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+            onClick: (_evt, els) => {
+              if (!els.length) return;
+              const f = fl[els[0].index];
+              if (f) openPeriodModal({ kind: 'projected_fleet', key: f.equipment, label: `${f.equipment} Fleet (${horizonLbl})` });
+            },
             plugins: {
               legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10, weight: 600 } } },
               tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${fmtCur(ctx.raw)}` } }
@@ -1118,7 +1193,7 @@
         });
       } else {
         if (rTitle) rTitle.innerHTML = `<i class="fa-solid fa-layer-group" style="color:#10b981;"></i> Slab-Wise Trend → Upcoming Slab Plan`;
-        if (rSub) rSub.textContent = `Historical CAP / NON-CAP / GET slab actuals extended into ${horizonLbl}`;
+        if (rSub) rSub.textContent = `Click any historical slab or upcoming plan bar to inspect FMC, Non-Cap, GET & material VMI breakdown`;
         const dominantNext = res.activePlans.length
           ? Object.entries(res.activePlans.reduce((a, p) => { a[p.nextSlab] = (a[p.nextSlab] || 0) + 1; return a; }, {}))
             .sort((a, b) => b[1] - a[1])[0][0]
@@ -1160,6 +1235,16 @@
           options: {
             responsive: true,
             maintainAspectRatio: false,
+            onHover: (evt, els) => { evt.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+            onClick: (_evt, els) => {
+              if (!els.length) return;
+              const idx = els[0].index;
+              if (idx === labels.length - 1) {
+                openPeriodModal({ kind: 'projected_slab', label: `${nextSlabLbl} — ${horizonLbl}` });
+              } else if (res.slabHistory[idx]) {
+                openPeriodModal({ kind: 'hist_slab', key: res.slabHistory[idx].key, label: res.slabHistory[idx].key });
+              }
+            },
             plugins: {
               legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10, weight: 600 } } },
               tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${fmtCur(ctx.raw)}` } }
@@ -1810,15 +1895,40 @@ IMPORTANT FORMAT INSTRUCTION: Output clean, well-structured Markdown headings an
       .sort((a, b) => (a.action === 'ORDER NOW' ? 0 : 1) - (b.action === 'ORDER NOW' ? 0 : 1) || b.estOrderCost - a.estOrderCost);
     const s5 = [bomHeader, ...priorityItems.map(mapBomRow)];
 
-    // Sheet 6: Historical Validation (Years + Slabs)
+    // Sheet 6: Historical Validation (Years + Slabs — CAP Fund, FMC, Non-Cap, GET & All-Category Total)
+    const btHead = ['Period', 'Run Hrs', 'Actual CAP Fund', 'Engine CAP Fund', 'Fund Match %', 'Actual FMC', 'Engine FMC', 'FMC Match %', 'Actual Non-Cap', 'Engine Non-Cap', 'Non-Cap Match %', 'Actual GET', 'Engine GET', 'GET Match %', 'Actual Total', 'Engine Total', 'Total Match %'];
+    const mapBt = (r) => [
+      r.key, Math.round(r.runHrs),
+      Number(r.actFund.toFixed(2)), Number(r.predFund.toFixed(2)), Number(r.fundAcc.toFixed(2)),
+      Number(r.actFmc.toFixed(2)), Number(r.predFmc.toFixed(2)), Number(r.spendAcc.toFixed(2)),
+      Number(r.actNonCap.toFixed(2)), Number(r.predNonCap.toFixed(2)), Number((r.nonCapAcc ?? 0).toFixed(2)),
+      Number(r.actGet.toFixed(2)), Number(r.predGet.toFixed(2)), Number((r.getAcc ?? 0).toFixed(2)),
+      Number(r.actTotal.toFixed(2)), Number(r.predTotal.toFixed(2)), Number((r.totalAcc ?? 0).toFixed(2))
+    ];
     const s6 = [
-      ['HISTORICAL VALIDATION — YEAR-WISE ACTUAL VS. ENGINE MATCH'],
-      ['Period', 'Run Hrs', 'Actual CAP Fund (INR)', 'Engine Formula Fund (INR)', 'Fund Match %', 'Actual FMC Spend (INR)', 'Engine Pred. FMC (INR)', 'FMC Match %'],
-      ...res.yearlyHistory.map(r => [r.key, Math.round(r.runHrs), Number(r.actFund.toFixed(2)), Number(r.predFund.toFixed(2)), Number(r.fundAcc.toFixed(2)), Number(r.actFmc.toFixed(2)), Number(r.predFmc.toFixed(2)), Number(r.spendAcc.toFixed(2))]),
+      ['HISTORICAL VALIDATION — YEAR-WISE ACTUAL VS. ENGINE MATCH (ALL CATEGORIES)'],
+      btHead,
+      ...res.yearlyHistory.map(mapBt),
       [],
-      ['HISTORICAL VALIDATION — SLAB-WISE ACTUAL VS. ENGINE MATCH'],
-      ['Slab', 'Run Hrs', 'Actual CAP Fund (INR)', 'Engine Formula Fund (INR)', 'Fund Match %', 'Actual FMC Spend (INR)', 'Engine Pred. FMC (INR)', 'FMC Match %'],
-      ...res.slabHistory.map(r => [r.key, Math.round(r.runHrs), Number(r.actFund.toFixed(2)), Number(r.predFund.toFixed(2)), Number(r.fundAcc.toFixed(2)), Number(r.actFmc.toFixed(2)), Number(r.predFmc.toFixed(2)), Number(r.spendAcc.toFixed(2))])
+      ['HISTORICAL VALIDATION — SLAB-WISE ACTUAL VS. ENGINE MATCH (ALL CATEGORIES)'],
+      btHead,
+      ...res.slabHistory.map(mapBt)
+    ];
+
+    // Sheet 7: Future Assumptions (Fleet-Wise & Machine-Wise)
+    const s7 = [
+      ['FUTURE PLANNING ASSUMPTIONS — GLOBAL PARAMETERS'],
+      ['Horizon', horizonLbl, 'Forecast Model', getModeLabel(), 'Run-Hours Pace', `${abpState.runHrsPct}%`, 'USD FX Parity Multiplier', `${abpState.fxPct}%`],
+      [],
+      ['MACHINE-WISE FUTURE ASSUMPTIONS'],
+      ['M/C Sl. No.', 'Equipment', 'Cohort', 'Status', 'Trailing 12M Hrs', 'Projected ABP Hrs', 'Slab Split', 'Effective Parity', 'Avg Rate (INR/Hr)', 'Calibrated FMC Burn %', 'Calibrated Non-Cap INR/Hr', 'Calibrated GET INR/Hr'],
+      ...res.machinePlans.map(p => [
+        p.u.mc, p.u.equipment, p.u.fleet_cohort, p.isRetired ? 'Retired (Jul 2017)' : 'Active',
+        Math.round(p.baseAnnual || 0), Math.round(p.projHrs || 0),
+        p.isRetired ? 'Excluded' : p.segments.map(s => `${s.slab}: ${Math.round(s.hrs)}h`).join(' + '),
+        Number((p.effParity || 0).toFixed(2)), Number((p.avgCostHr || 0).toFixed(2)),
+        Number(((p.avgBurnRatio || 0) * 100).toFixed(1)), Number((p.avgNonCapPerHr || 0).toFixed(2)), Number((p.avgGetPerHr || 0).toFixed(2))
+      ])
     ];
 
     if (window.XLSX && window.XLSX.utils) {
@@ -1834,6 +1944,7 @@ IMPORTANT FORMAT INSTRUCTION: Output clean, well-structured Markdown headings an
       addSheet('Procurement_Materials_BOM', s4);
       addSheet('Priority_ORDER_NOW', s5);
       addSheet('Historical_Validation', s6);
+      addSheet('Future_Assumptions', s7);
 
       if (includeAi && abpState.lastAiPlanText) {
         const aiLines = abpState.lastAiPlanText.split('\n').map(l => [l.replace(/\*\*/g, '').replace(/^#+\s*/, '')]);
@@ -1847,40 +1958,566 @@ IMPORTANT FORMAT INSTRUCTION: Output clean, well-structured Markdown headings an
     }
   }
 
+  // ==========================================================================
+  // POP-UP 6: SPEND CATEGORY BREAKDOWN (FMC / NON-CAP / GET / ALL)
+  // ==========================================================================
+  function matchSpendCategory(itemCat, mode) {
+    if (mode === 'ALL') return true;
+    if (mode === 'NON_CAP_GET') return itemCat === 'NON-Cap Consumption' || itemCat === 'GET';
+    return itemCat === mode;
+  }
+
+  function catDisplayName(mode) {
+    if (mode === 'Cap Consumption') return 'CAP Spend (FMC)';
+    if (mode === 'NON-Cap Consumption') return 'NON-Cap Spend (NON-FMC)';
+    if (mode === 'GET') return 'GET Spend (Ground Engaging Tools)';
+    if (mode === 'NON_CAP_GET') return 'Non-Cap + GET Combined';
+    return 'All Spend Categories (FMC + Non-Cap + GET)';
+  }
+
+  function openCategoryModal(catMode = 'Cap Consumption') {
+    abpState.catModalType = catMode;
+    abpState.catModalMc = 'ALL';
+    abpState.catModalSlab = 'ALL';
+    document.querySelectorAll('#abpCatModalPills .seg-btn').forEach(b =>
+      b.classList.toggle('active', b.getAttribute('data-abpcatm') === catMode)
+    );
+    openAbpModal('abpCategoryModal');
+    renderCategoryModal();
+  }
+
+  function renderCategoryModal() {
+    const res = abpState.lastRes || computeAbpEngine();
+    const mode = abpState.catModalType;
+    const titleEl = document.getElementById('abpCatModalTitle');
+    if (titleEl) titleEl.textContent = `${catDisplayName(mode)} — ${getHorizonLabel()}`;
+
+    const catItems = (res.allBomItems || []).filter(r => matchSpendCategory(r.spendCat, mode));
+    const catTotalSpend = catItems.reduce((s, r) => s + r.totalPlannedVal, 0);
+    const sharePct = res.bomTotals.total > 0 ? (catTotalSpend / res.bomTotals.total) * 100 : 0;
+    const orderNowCnt = catItems.filter(r => r.action === 'ORDER NOW').length;
+    const netOrderCost = catItems.reduce((s, r) => s + r.estOrderCost, 0);
+
+    // 1. Machine-Wise Breakdown for this category
+    const mcMap = {};
+    res.activePlans.forEach(p => {
+      mcMap[p.u.mc] = {
+        mc: p.u.mc, equipment: p.u.equipment, cohort: p.u.fleet_cohort,
+        slabs: p.segments.map(s => s.slab).join(', '),
+        hrs: p.projHrs,
+        spend: 0, parts: 0, orderNow: 0
+      };
+    });
+    catItems.forEach(item => {
+      const totRaw = item.rawQtyTotal || 1;
+      Object.entries(item.byMc || {}).forEach(([mc, rq]) => {
+        if (!mcMap[mc]) return;
+        const share = rq / totRaw;
+        mcMap[mc].spend += item.totalPlannedVal * share;
+        mcMap[mc].parts += 1;
+        if (item.action === 'ORDER NOW') mcMap[mc].orderNow += 1;
+      });
+    });
+    const mcList = Object.values(mcMap).filter(m => m.spend > 0 || m.parts > 0).sort((a, b) => b.spend - a.spend);
+
+    // 2. Slab-Wise Breakdown for this category
+    const slabMap = {};
+    catItems.forEach(item => {
+      const totRaw = item.rawQtyTotal || 1;
+      Object.entries(item.bySlab || {}).forEach(([sl, rq]) => {
+        if (!slabMap[sl]) slabMap[sl] = { slab: sl, spend: 0, parts: 0, orderNow: 0, netOrderCost: 0, units: new Set() };
+        const share = rq / totRaw;
+        slabMap[sl].spend += item.totalPlannedVal * share;
+        slabMap[sl].netOrderCost += item.estOrderCost * share;
+        slabMap[sl].parts += 1;
+        if (item.action === 'ORDER NOW') slabMap[sl].orderNow += 1;
+        (item.targetUnitsList || []).forEach(u => slabMap[sl].units.add(u));
+      });
+    });
+    const slabList = Object.values(slabMap).sort((a, b) => slabNum(a.slab) - slabNum(b.slab));
+
+    // 3. Filter materials list by clicked machine or slab inside modal
+    let shownItems = catItems;
+    if (abpState.catModalMc !== 'ALL') {
+      shownItems = shownItems.filter(r => r.targetUnitsList.includes(abpState.catModalMc));
+    }
+    if (abpState.catModalSlab !== 'ALL') {
+      shownItems = shownItems.filter(r => (r.targetSlabsList || []).includes(abpState.catModalSlab));
+    }
+
+    const bodyEl = document.getElementById('abpCatModalBody');
+    if (!bodyEl) return;
+    if (abpState.charts.catMc) {
+      try { abpState.charts.catMc.destroy(); } catch (_) {}
+      abpState.charts.catMc = null;
+    }
+
+    const filterChips = [];
+    if (abpState.catModalMc !== 'ALL') filterChips.push(`<button type="button" class="abp-drill-chip" id="clrCatMc">Machine: ${esc(abpState.catModalMc)} ×</button>`);
+    if (abpState.catModalSlab !== 'ALL') filterChips.push(`<button type="button" class="abp-drill-chip" id="clrCatSlab">Slab: ${esc(abpState.catModalSlab)} ×</button>`);
+
+    bodyEl.innerHTML = `
+      <div class="abp-modal-kpi-strip">
+        <div class="abp-modal-kpi">
+          <div class="abp-modal-kpi-lbl">${esc(catDisplayName(mode))}</div>
+          <div class="abp-modal-kpi-val" style="color:var(--brand-blue);">${fmtCur(catTotalSpend)}</div>
+          <div class="abp-modal-kpi-sub">${sharePct.toFixed(1)}% of Total Predicted BOM (${fmtCur(res.bomTotals.total)})</div>
+        </div>
+        <div class="abp-modal-kpi">
+          <div class="abp-modal-kpi-lbl">Machines Impacted</div>
+          <div class="abp-modal-kpi-val">${fmtNum(mcList.length)} Active Units</div>
+          <div class="abp-modal-kpi-sub">Across ${slabList.length} upcoming target slab(s)</div>
+        </div>
+        <div class="abp-modal-kpi">
+          <div class="abp-modal-kpi-lbl">Planned Materials</div>
+          <div class="abp-modal-kpi-val">${fmtNum(catItems.length)} Parts</div>
+          <div class="abp-modal-kpi-sub">${fmtNum(catItems.filter(r => r.drivers.has('HMR Life Cycle')).length)} Exact-HMR driven</div>
+        </div>
+        <div class="abp-modal-kpi">
+          <div class="abp-modal-kpi-lbl">VMI Procurement Action</div>
+          <div class="abp-modal-kpi-val" style="color:#dc2626;">${fmtNum(orderNowCnt)} ORDER NOW</div>
+          <div class="abp-modal-kpi-sub">Net Order Budget: <strong>${fmtCur(netOrderCost)}</strong></div>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:12px;">
+        <div class="card" style="box-shadow:none; margin:0;">
+          <div class="card-head" style="padding-bottom:6px;">
+            <div>
+              <div class="card-title" style="font-size:13px;"><i class="fa-solid fa-truck-monster" style="color:var(--brand-blue);"></i> Machine-Wise Consumption Breakdown</div>
+              <div class="card-subtitle">Click any machine row to filter materials below</div>
+            </div>
+          </div>
+          <div style="height:175px; margin-bottom:8px;"><canvas id="chartAbpCatMc"></canvas></div>
+          <div class="table-box" style="max-height:175px; overflow:auto;">
+            <table class="clean-table pl-compact-table">
+              <thead><tr><th>Machine &amp; Fleet</th><th>Target Slabs</th><th class="num">Parts</th><th class="num">Pred. Spend</th><th class="num">Order</th></tr></thead>
+              <tbody>
+                ${mcList.map(m => `
+                  <tr class="clickable ${abpState.catModalMc === m.mc ? 'row-selected' : ''}" data-catmc="${esc(m.mc)}">
+                    <td><strong>${esc(m.mc)}</strong> <span style="font-size:10px;color:var(--text-muted);">${esc(m.equipment)}</span></td>
+                    <td style="font-size:10px;">${esc(m.slabs)}</td>
+                    <td class="num">${fmtNum(m.parts)}</td>
+                    <td class="num"><strong>${fmtCur(m.spend)}</strong></td>
+                    <td class="num"><span class="badge ${m.orderNow > 0 ? 'badge-red' : 'badge-green'}" style="font-size:9px;">${m.orderNow}</span></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card" style="box-shadow:none; margin:0;">
+          <div class="card-head" style="padding-bottom:6px;">
+            <div>
+              <div class="card-title" style="font-size:13px;"><i class="fa-solid fa-layer-group" style="color:#10b981;"></i> Slab-Wise Consumption &amp; VMI Breakdown</div>
+              <div class="card-subtitle">Click any slab row to inspect materials due in that slab</div>
+            </div>
+          </div>
+          <div class="table-box" style="max-height:360px; overflow:auto;">
+            <table class="clean-table pl-compact-table">
+              <thead><tr><th>Projected Slab</th><th class="num">Units</th><th class="num">Materials</th><th class="num">Pred. Spend</th><th class="num">ORDER NOW</th><th class="num">Net Order</th></tr></thead>
+              <tbody>
+                ${slabList.map(s => `
+                  <tr class="clickable ${abpState.catModalSlab === s.slab ? 'row-selected' : ''}" data-catslab="${esc(s.slab)}">
+                    <td><span class="badge badge-blue" style="font-size:10px;">${esc(s.slab)}</span></td>
+                    <td class="num">${s.units.size}</td>
+                    <td class="num">${fmtNum(s.parts)}</td>
+                    <td class="num"><strong>${fmtCur(s.spend)}</strong></td>
+                    <td class="num"><span class="badge ${s.orderNow > 0 ? 'badge-red' : 'badge-green'}" style="font-size:9px;">${s.orderNow}</span></td>
+                    <td class="num">${fmtCur(s.netOrderCost)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="abp-drill-filter-row">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <strong style="font-size:12.5px;"><i class="fa-solid fa-boxes-packing" style="color:#10b981;"></i> Materials to be Consumed &amp; Ordered (${fmtNum(shownItems.length)} Parts)</strong>
+          ${filterChips.join('')}
+        </div>
+        <span style="font-size:11px; color:var(--text-muted);">Click any material row for lifecycle &amp; machine details</span>
+      </div>
+      <div class="table-box" style="max-height:280px; overflow:auto;">
+        <table class="clean-table pl-compact-table">
+          <thead>
+            <tr><th>Part No. / SAP UMC</th><th>Sub-Cat</th><th>Driver &amp; Slabs</th><th class="num">Exact HMR</th><th class="num">ABP Qty</th><th class="num">ABP Spend</th><th class="num">VMI</th><th class="num">Net Order</th><th>Action</th></tr>
+          </thead>
+          <tbody>
+            ${shownItems.slice(0, 120).map(r => {
+              const actCls = r.action === 'ORDER NOW' ? 'pl-act-order' : (r.action === 'VERIFY STOCK' ? 'pl-act-verify' : 'badge-green');
+              return `
+                <tr class="clickable" data-catmat="${esc(r.material)}">
+                  <td>
+                    <strong style="color:var(--brand-blue);">${esc(r.material)}</strong>
+                    ${r.umcNo ? `<span style="font-size:9.5px;color:#059669;font-weight:700;margin-left:5px;">UMC: ${esc(r.umcNo)}</span>` : ''}
+                    <div style="font-size:10px;color:var(--text-secondary);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(r.description)}</div>
+                  </td>
+                  <td style="font-size:10px;">${esc(r.subCat)}</td>
+                  <td style="font-size:10px;"><strong>${esc(r.primaryDriver)}</strong><div style="color:var(--text-muted);">${esc(r.slabsTxt)}</div></td>
+                  <td class="num">${r.avgHmr > 0 ? `${fmtNum(Math.round(r.avgHmr))}h` : '—'}</td>
+                  <td class="num"><strong>${fmtNum(r.plannedQty)}</strong></td>
+                  <td class="num"><strong>${fmtCur(r.totalPlannedVal)}</strong></td>
+                  <td class="num">${r.vmiAvail === null ? '—' : fmtNum(r.vmiAvail)}</td>
+                  <td class="num"><strong style="color:${r.netOrder > 0 ? '#dc2626' : '#059669'};">${fmtNum(r.netOrder)}</strong> (${fmtCur(r.estOrderCost)})</td>
+                  <td><span class="badge ${actCls}" style="font-size:9px;">${esc(r.action)}</span></td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    // Render compact Machine Bar Chart inside Category Modal (after layout)
+    requestAnimationFrame(() => {
+      const mcCanvas = document.getElementById('chartAbpCatMc');
+      if (mcCanvas && window.Chart) {
+        if (abpState.charts.catMc) {
+          try { abpState.charts.catMc.destroy(); } catch (_) {}
+          abpState.charts.catMc = null;
+        }
+        const topMcs = mcList.slice(0, 12);
+        abpState.charts.catMc = new Chart(mcCanvas.getContext('2d'), {
+          type: 'bar',
+          data: {
+            labels: topMcs.map(m => m.mc),
+            datasets: [{ label: catDisplayName(mode), data: topMcs.map(m => Math.round(m.spend)), backgroundColor: mode === 'GET' ? 'rgba(239, 68, 68, 0.82)' : (mode === 'NON-Cap Consumption' ? 'rgba(245, 158, 11, 0.85)' : 'rgba(29, 111, 242, 0.85)'), borderRadius: 4 }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => fmtCur(c.raw) } } },
+            scales: { x: { grid: { display: false }, ticks: { font: { size: 9.5, weight: 700 } } }, y: { beginAtZero: true, grid: { color: gridColor() }, ticks: { callback: v => fmtCur(v), font: { size: 9.5 } } } }
+          }
+        });
+      }
+    });
+
+    bodyEl.querySelectorAll('tr[data-catmc]').forEach(tr => tr.addEventListener('click', () => {
+      const mc = tr.getAttribute('data-catmc');
+      abpState.catModalMc = abpState.catModalMc === mc ? 'ALL' : mc;
+      renderCategoryModal();
+    }));
+    bodyEl.querySelectorAll('tr[data-catslab]').forEach(tr => tr.addEventListener('click', () => {
+      const sl = tr.getAttribute('data-catslab');
+      abpState.catModalSlab = abpState.catModalSlab === sl ? 'ALL' : sl;
+      renderCategoryModal();
+    }));
+    bodyEl.querySelector('#clrCatMc')?.addEventListener('click', () => { abpState.catModalMc = 'ALL'; renderCategoryModal(); });
+    bodyEl.querySelector('#clrCatSlab')?.addEventListener('click', () => { abpState.catModalSlab = 'ALL'; renderCategoryModal(); });
+    bodyEl.querySelectorAll('tr[data-catmat]').forEach(tr => tr.addEventListener('click', () => openMaterialModal(tr.getAttribute('data-catmat'))));
+  }
+
+  // ==========================================================================
+  // POP-UP 7: INTERACTIVE GRAPH BAR DRILL-DOWN (YEAR / SLAB / FLEET — HIST OR PROJ)
+  // ==========================================================================
+  function openPeriodModal(ctx) {
+    abpState.periodModalCtx = ctx;
+    abpState.periodModalCat = 'ALL';
+    document.querySelectorAll('#abpPerCatPills .seg-btn').forEach(b =>
+      b.classList.toggle('active', b.getAttribute('data-abppercat') === 'ALL')
+    );
+    renderPeriodModal();
+    openAbpModal('abpPeriodModal');
+  }
+
+  function renderPeriodModal() {
+    const ctx = abpState.periodModalCtx;
+    const res = abpState.lastRes || computeAbpEngine();
+    if (!ctx) return;
+
+    const isProjected = ctx.kind.startsWith('projected_');
+    const catFilter = abpState.periodModalCat;
+    const eyeEl = document.getElementById('abpPerModalEyebrow');
+    const titleEl = document.getElementById('abpPerModalTitle');
+    const bodyEl = document.getElementById('abpPerModalBody');
+    if (!bodyEl) return;
+
+    if (eyeEl) {
+      eyeEl.innerHTML = isProjected
+        ? `<i class="fa-solid fa-wand-magic-sparkles"></i> Projected Plan Breakdown — Machine, Slab &amp; Material VMI`
+        : `<i class="fa-solid fa-clock-rotate-left"></i> Historical Actual vs. Engine Match — Machine &amp; Material Breakdown`;
+    }
+    if (titleEl) titleEl.textContent = `${ctx.label} — Full Consumption & VMI Drill-Down`;
+
+    if (isProjected) {
+      // Optionally scope to single fleet if clicked on Fleet Split bar
+      const eqFilter = ctx.kind === 'projected_fleet' ? ctx.key : null;
+      const plans = eqFilter ? res.activePlans.filter(p => p.u.equipment === eqFilter) : res.activePlans;
+      const mcSet = new Set(plans.map(p => p.u.mc));
+      const allItems = (res.allBomItems || []).filter(r => !eqFilter || r.targetUnitsList.some(mc => mcSet.has(mc)));
+      const shownItems = allItems.filter(r => matchSpendCategory(r.spendCat, catFilter));
+
+      const fund = plans.reduce((s, p) => s + p.projFund, 0);
+      const fmc = allItems.filter(r => r.spendCat === 'Cap Consumption').reduce((s, r) => s + r.totalPlannedVal, 0);
+      const nonCap = allItems.filter(r => r.spendCat === 'NON-Cap Consumption').reduce((s, r) => s + r.totalPlannedVal, 0);
+      const getSp = allItems.filter(r => r.spendCat === 'GET').reduce((s, r) => s + r.totalPlannedVal, 0);
+      const shownSpend = shownItems.reduce((s, r) => s + r.totalPlannedVal, 0);
+      const shownOrderNow = shownItems.filter(r => r.action === 'ORDER NOW').length;
+      const shownOrderCost = shownItems.reduce((s, r) => s + r.estOrderCost, 0);
+
+      // Projected Slab Breakdown
+      const slabMap = {};
+      shownItems.forEach(item => {
+        const totRaw = item.rawQtyTotal || 1;
+        Object.entries(item.bySlab || {}).forEach(([sl, rq]) => {
+          if (!slabMap[sl]) slabMap[sl] = { slab: sl, fmc: 0, nonCap: 0, get: 0, total: 0, parts: 0, orderNow: 0 };
+          const sh = rq / totRaw;
+          const v = item.totalPlannedVal * sh;
+          if (item.spendCat === 'Cap Consumption') slabMap[sl].fmc += v;
+          else if (item.spendCat === 'GET') slabMap[sl].get += v;
+          else slabMap[sl].nonCap += v;
+          slabMap[sl].total += v;
+          slabMap[sl].parts += 1;
+          if (item.action === 'ORDER NOW') slabMap[sl].orderNow += 1;
+        });
+      });
+      const slabs = Object.values(slabMap).sort((a, b) => slabNum(a.slab) - slabNum(b.slab));
+
+      bodyEl.innerHTML = `
+        <div class="abp-modal-kpi-strip">
+          <div class="abp-modal-kpi"><div class="abp-modal-kpi-lbl">Projected CAP Fund</div><div class="abp-modal-kpi-val" style="color:#059669;">${fmtCur(fund)}</div><div class="abp-modal-kpi-sub">${plans.length} Active Units</div></div>
+          <div class="abp-modal-kpi"><div class="abp-modal-kpi-lbl">FMC (CAP) Spend</div><div class="abp-modal-kpi-val" style="color:var(--brand-blue);">${fmtCur(fmc)}</div><div class="abp-modal-kpi-sub">${fund > 0 ? ((fmc / fund) * 100).toFixed(1) : '0.0'}% CAP Util.</div></div>
+          <div class="abp-modal-kpi"><div class="abp-modal-kpi-lbl">Non-Cap &amp; GET</div><div class="abp-modal-kpi-val">${fmtCur(nonCap + getSp)}</div><div class="abp-modal-kpi-sub">Non-Cap ${fmtCur(nonCap)} • GET ${fmtCur(getSp)}</div></div>
+          <div class="abp-modal-kpi"><div class="abp-modal-kpi-lbl">Selected View BOM</div><div class="abp-modal-kpi-val" style="color:#dc2626;">${fmtNum(shownOrderNow)} ORDER NOW</div><div class="abp-modal-kpi-sub">${fmtNum(shownItems.length)} Parts (${fmtCur(shownSpend)}) • Order ${fmtCur(shownOrderCost)}</div></div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:12px;">
+          <div class="table-box" style="max-height:220px; overflow:auto;">
+            <table class="clean-table pl-compact-table">
+              <thead><tr><th>Machine &amp; Fleet</th><th>Slab Split</th><th class="num">CAP Fund</th><th class="num">FMC</th><th class="num">Non-Cap+GET</th></tr></thead>
+              <tbody>
+                ${plans.map(p => `
+                  <tr class="clickable" data-permc="${esc(p.u.mc)}">
+                    <td><strong>${esc(p.u.mc)}</strong> <span style="font-size:10px;color:var(--text-muted);">${esc(p.u.equipment)}</span></td>
+                    <td style="font-size:10px;">${p.segments.map(s => `${s.slab}:${fmtNum(s.hrs)}h`).join(' + ')}</td>
+                    <td class="num" style="color:#059669;">${fmtCur(p.projFund)}</td>
+                    <td class="num" style="color:var(--brand-blue);"><strong>${fmtCur(p.projFmc)}</strong></td>
+                    <td class="num">${fmtCur(p.projNonCap + p.projGet)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div class="table-box" style="max-height:220px; overflow:auto;">
+            <table class="clean-table pl-compact-table">
+              <thead><tr><th>Projected Slab</th><th class="num">FMC</th><th class="num">Non-Cap</th><th class="num">GET</th><th class="num">Parts</th><th class="num">ORDER NOW</th></tr></thead>
+              <tbody>
+                ${slabs.map(s => `
+                  <tr>
+                    <td><span class="badge badge-blue" style="font-size:10px;">${esc(s.slab)}</span></td>
+                    <td class="num">${fmtCur(s.fmc)}</td>
+                    <td class="num">${fmtCur(s.nonCap)}</td>
+                    <td class="num">${fmtCur(s.get)}</td>
+                    <td class="num">${fmtNum(s.parts)}</td>
+                    <td class="num"><span class="badge ${s.orderNow > 0 ? 'badge-red' : 'badge-green'}" style="font-size:9px;">${s.orderNow}</span></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div style="font-size:12.5px; font-weight:800; margin-bottom:6px;">Projected Materials to be Consumed &amp; VMI Status (${fmtNum(shownItems.length)} Parts)</div>
+        <div class="table-box" style="max-height:270px; overflow:auto;">
+          <table class="clean-table pl-compact-table">
+            <thead><tr><th>Part No. / SAP UMC</th><th>Type</th><th>Driver &amp; Slabs</th><th class="num">Exact HMR</th><th class="num">ABP Qty</th><th class="num">ABP Spend</th><th class="num">VMI</th><th class="num">Net Order</th><th>VMI Action</th></tr></thead>
+            <tbody>
+              ${shownItems.slice(0, 120).map(r => {
+                const actCls = r.action === 'ORDER NOW' ? 'pl-act-order' : (r.action === 'VERIFY STOCK' ? 'pl-act-verify' : 'badge-green');
+                return `
+                  <tr class="clickable" data-permat="${esc(r.material)}">
+                    <td>
+                      <strong style="color:var(--brand-blue);">${esc(r.material)}</strong>
+                      ${r.umcNo ? `<span style="font-size:9.5px;color:#059669;font-weight:700;margin-left:5px;">UMC: ${esc(r.umcNo)}</span>` : ''}
+                      <div style="font-size:10px;color:var(--text-secondary);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(r.description)}</div>
+                    </td>
+                    <td><span class="badge badge-neutral" style="font-size:9px;">${r.spendCat === 'Cap Consumption' ? 'CAP' : (r.spendCat === 'GET' ? 'GET' : 'NON-CAP')}</span></td>
+                    <td style="font-size:10px;"><strong>${esc(r.primaryDriver)}</strong> • ${esc(r.slabsTxt)}</td>
+                    <td class="num">${r.avgHmr > 0 ? `${fmtNum(Math.round(r.avgHmr))}h` : '—'}</td>
+                    <td class="num"><strong>${fmtNum(r.plannedQty)}</strong></td>
+                    <td class="num"><strong>${fmtCur(r.totalPlannedVal)}</strong></td>
+                    <td class="num">${r.vmiAvail === null ? '—' : fmtNum(r.vmiAvail)}</td>
+                    <td class="num"><strong style="color:${r.netOrder > 0 ? '#dc2626' : '#059669'};">${fmtNum(r.netOrder)}</strong> (${fmtCur(r.estOrderCost)})</td>
+                    <td><span class="badge ${actCls}" style="font-size:9px;">${esc(r.action)}</span></td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+      bodyEl.querySelectorAll('tr[data-permc]').forEach(tr => tr.addEventListener('click', () => { closeAbpModal('abpPeriodModal'); openMachineModal(tr.getAttribute('data-permc')); }));
+      bodyEl.querySelectorAll('tr[data-permat]').forEach(tr => tr.addEventListener('click', () => openMaterialModal(tr.getAttribute('data-permat'))));
+      return;
+    }
+
+    // HISTORICAL BAR CLICKED (YEAR 1–12 or SLAB 1–9)
+    const isYr = ctx.kind === 'hist_year';
+    const btRow = (isYr ? res.yearlyHistory : res.slabHistory).find(r => r.key === ctx.key);
+    const mcSet = new Set(res.targetFleet.map(u => u.mc));
+    const data = getData();
+    const model = getCalibratedModel();
+    const ywRows = (data.yearwiseCapValue || []).filter(r => mcSet.has(r.mc) && (isYr ? r.year === ctx.key : r.slab === ctx.key));
+    const ccRows = (data.capConsumption || []).filter(r => mcSet.has(r.mc) && (isYr ? r.year === ctx.key : r.slab === ctx.key) && matchSpendCategory(r.category, catFilter));
+
+    // Historical Machine Breakdown
+    const mcAgg = {};
+    ywRows.forEach(r => {
+      if (!mcAgg[r.mc]) mcAgg[r.mc] = { mc: r.mc, eq: r.equipment, hrs: 0, fund: 0, fmc: 0, nonCap: 0, get: 0 };
+      mcAgg[r.mc].hrs += Number(r.run_hrs) || 0;
+      mcAgg[r.mc].fund += Number(r.cap_value) || 0;
+    });
+    ccRows.forEach(r => {
+      if (!mcAgg[r.mc]) mcAgg[r.mc] = { mc: r.mc, eq: r.equipment, hrs: 0, fund: 0, fmc: 0, nonCap: 0, get: 0 };
+      const v = Number(r.total_consumption) || 0;
+      if (r.category === 'Cap Consumption') mcAgg[r.mc].fmc += v;
+      else if (r.category === 'GET') mcAgg[r.mc].get += v;
+      else mcAgg[r.mc].nonCap += v;
+    });
+    const mcRows = Object.values(mcAgg).sort((a, b) => (b.fmc + b.nonCap + b.get) - (a.fmc + a.nonCap + a.get));
+
+    // Historical Material Breakdown
+    const matAgg = {};
+    ccRows.forEach(r => {
+      const k = r.material || 'UNKNOWN';
+      if (!matAgg[k]) matAgg[k] = { material: k, umcNo: r.umc_no || '', desc: r.description || k, cat: r.category, subCat: r.sub_category || '', qty: 0, spend: 0, mcs: new Set() };
+      const g = matAgg[k];
+      if (!g.umcNo && r.umc_no) g.umcNo = r.umc_no;
+      g.qty += Number(r.qty) || 0;
+      g.spend += Number(r.total_consumption) || 0;
+      if (r.mc) g.mcs.add(r.mc);
+    });
+    const matRows = Object.values(matAgg).sort((a, b) => b.spend - a.spend);
+
+    bodyEl.innerHTML = `
+      ${btRow ? `
+        <div class="abp-modal-kpi-strip">
+          <div class="abp-modal-kpi"><div class="abp-modal-kpi-lbl">CAP Fund (Act vs Eng)</div><div class="abp-modal-kpi-val" style="color:#059669;">${fmtCur(btRow.actFund)}</div><div class="abp-modal-kpi-sub">Eng ${fmtCur(btRow.predFund)} • <strong>${btRow.fundAcc.toFixed(1)}%</strong> match</div></div>
+          <div class="abp-modal-kpi"><div class="abp-modal-kpi-lbl">FMC Spend (Act vs Eng)</div><div class="abp-modal-kpi-val" style="color:var(--brand-blue);">${fmtCur(btRow.actFmc)}</div><div class="abp-modal-kpi-sub">Eng ${fmtCur(btRow.predFmc)} • <strong>${btRow.spendAcc.toFixed(1)}%</strong> match</div></div>
+          <div class="abp-modal-kpi"><div class="abp-modal-kpi-lbl">Non-Cap (Act vs Eng)</div><div class="abp-modal-kpi-val">${fmtCur(btRow.actNonCap)}</div><div class="abp-modal-kpi-sub">Eng ${fmtCur(btRow.predNonCap)} • <strong>${btRow.nonCapAcc.toFixed(1)}%</strong> match</div></div>
+          <div class="abp-modal-kpi"><div class="abp-modal-kpi-lbl">GET Spend (Act vs Eng)</div><div class="abp-modal-kpi-val">${fmtCur(btRow.actGet)}</div><div class="abp-modal-kpi-sub">Eng ${fmtCur(btRow.predGet)} • <strong>${btRow.getAcc.toFixed(1)}%</strong> match</div></div>
+        </div>
+      ` : ''}
+
+      <div style="font-size:12.5px; font-weight:800; margin-bottom:6px;">Machine-Wise Actual Consumption in ${esc(ctx.label)} (${mcRows.length} Units)</div>
+      <div class="table-box" style="max-height:200px; overflow:auto; margin-bottom:12px;">
+        <table class="clean-table pl-compact-table">
+          <thead><tr><th>Machine</th><th>Equipment</th><th class="num">Run Hrs</th><th class="num">CAP Fund</th><th class="num">FMC</th><th class="num">Non-Cap</th><th class="num">GET</th></tr></thead>
+          <tbody>
+            ${mcRows.map(m => `
+              <tr>
+                <td><strong>${esc(m.mc)}</strong></td>
+                <td>${esc(m.eq)}</td>
+                <td class="num">${fmtNum(m.hrs)}</td>
+                <td class="num" style="color:#059669;">${fmtCur(m.fund)}</td>
+                <td class="num" style="color:var(--brand-blue);"><strong>${fmtCur(m.fmc)}</strong></td>
+                <td class="num">${fmtCur(m.nonCap)}</td>
+                <td class="num">${fmtCur(m.get)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+
+      <div style="font-size:12.5px; font-weight:800; margin-bottom:6px;">Materials Consumed in ${esc(ctx.label)} (${fmtNum(matRows.length)} Unique Materials)</div>
+      <div class="table-box" style="max-height:260px; overflow:auto;">
+        <table class="clean-table pl-compact-table">
+          <thead><tr><th>Part No. / SAP UMC</th><th>Type / Sub-Cat</th><th>Machines</th><th class="num">Qty</th><th class="num">Actual Spend</th><th class="num">Live VMI Avail.</th></tr></thead>
+          <tbody>
+            ${matRows.slice(0, 100).map(m => {
+              const vmi = model.vmiMap[m.material];
+              return `
+                <tr>
+                  <td>
+                    <strong style="color:var(--brand-blue);">${esc(m.material)}</strong>
+                    ${m.umcNo ? `<span style="font-size:9.5px;color:#059669;font-weight:700;margin-left:5px;">UMC: ${esc(m.umcNo)}</span>` : ''}
+                    <div style="font-size:10px;color:var(--text-secondary);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(m.desc)}</div>
+                  </td>
+                  <td style="font-size:10px;"><strong>${m.cat === 'Cap Consumption' ? 'CAP' : (m.cat === 'GET' ? 'GET' : 'NON-CAP')}</strong> • ${esc(m.subCat)}</td>
+                  <td style="font-size:10px;">${Array.from(m.mcs).slice(0, 4).join(', ')}${m.mcs.size > 4 ? ` +${m.mcs.size - 4}` : ''}</td>
+                  <td class="num"><strong>${fmtNum(m.qty)}</strong></td>
+                  <td class="num"><strong>${fmtCur(m.spend)}</strong></td>
+                  <td class="num">${vmi !== undefined ? `<strong>${fmtNum(vmi)}</strong>` : '<span style="color:var(--text-muted);">Unmapped</span>'}</td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  // ==========================================================================
+  // UPGRADED POP-UP 3: ALL-CATEGORY HISTORICAL MATCH + FUTURE ASSUMPTIONS
+  // ==========================================================================
   function renderAbpBacktestTab(res) {
+    const paneHist = document.getElementById('abpValPaneHistory');
+    const paneAssump = document.getElementById('abpValPaneAssumptions');
+    if (paneHist) paneHist.style.display = abpState.valTab === 'history' ? 'block' : 'none';
+    if (paneAssump) paneAssump.style.display = abpState.valTab === 'assumptions' ? 'block' : 'none';
+
+    if (abpState.valTab === 'assumptions') {
+      renderFutureAssumptions(res);
+      return;
+    }
+
     const rows = abpState.btMode === 'slab' ? res.slabHistory : res.yearlyHistory;
-    const isSlab = abpState.btMode === 'slab';
+    const cat = abpState.btCat || 'cap_fmc';
 
     const summaryEl = document.getElementById('abpBacktestSummary');
     if (summaryEl) {
       summaryEl.innerHTML = `
-        <span class="ml-mf-stat-chip">CAP Fund Formula Match: <strong style="color:#059669;">${res.overallFundMatchPct.toFixed(2)}%</strong></span>
-        <span class="ml-mf-stat-chip">FMC Spend Backtest Match: <strong style="color:var(--brand-blue);">${res.overallSpendMatchPct.toFixed(2)}%</strong></span>
-        <span class="ml-mf-stat-chip">Exact HMR Materials Driving BOM: <strong style="color:#059669;">${res.procSummary.lifeDriverCount}</strong></span>
-        <span class="ml-mf-stat-chip">Periods Verified: <strong>${rows.length} ${isSlab ? 'Slabs' : 'Years'}</strong></span>
+        <span class="ml-mf-stat-chip">CAP Fund: <strong style="color:#059669;">${res.overallFundMatchPct.toFixed(2)}%</strong></span>
+        <span class="ml-mf-stat-chip">FMC Spend: <strong style="color:var(--brand-blue);">${res.overallSpendMatchPct.toFixed(2)}%</strong></span>
+        <span class="ml-mf-stat-chip">Non-Cap: <strong style="color:#d97706;">${res.overallNonCapMatchPct.toFixed(2)}%</strong></span>
+        <span class="ml-mf-stat-chip">GET Spend: <strong style="color:#dc2626;">${res.overallGetMatchPct.toFixed(2)}%</strong></span>
+        <span class="ml-mf-stat-chip">All-Category Total: <strong style="color:#7c3aed;">${res.overallTotalMatchPct.toFixed(2)}%</strong></span>
       `;
     }
 
     const canvas = document.getElementById('chartAbpBacktest');
     if (canvas && window.Chart) {
       if (abpState.charts.backtest) abpState.charts.backtest.destroy();
+      let datasets = [];
+      if (cat === 'non_cap') {
+        datasets = [
+          { label: 'Actual Non-Cap Spend', data: rows.map(r => Math.round(r.actNonCap)), backgroundColor: 'rgba(245, 158, 11, 0.85)', borderRadius: 4 },
+          { label: 'Engine Pred. Non-Cap', data: rows.map(r => Math.round(r.predNonCap)), backgroundColor: 'rgba(217, 119, 6, 0.35)', borderColor: '#d97706', borderWidth: 1.8, borderRadius: 4 }
+        ];
+      } else if (cat === 'get') {
+        datasets = [
+          { label: 'Actual GET Spend', data: rows.map(r => Math.round(r.actGet)), backgroundColor: 'rgba(239, 68, 68, 0.85)', borderRadius: 4 },
+          { label: 'Engine Pred. GET', data: rows.map(r => Math.round(r.predGet)), backgroundColor: 'rgba(220, 38, 38, 0.35)', borderColor: '#dc2626', borderWidth: 1.8, borderRadius: 4 }
+        ];
+      } else if (cat === 'all_spend') {
+        datasets = [
+          { label: 'Actual Total Spend (All)', data: rows.map(r => Math.round(r.actTotal)), backgroundColor: 'rgba(124, 58, 237, 0.82)', borderRadius: 4 },
+          { label: 'Engine Pred. Total (All)', data: rows.map(r => Math.round(r.predTotal)), backgroundColor: 'rgba(29, 111, 242, 0.42)', borderColor: '#1d6ff2', borderWidth: 1.8, borderRadius: 4 },
+          { label: 'Actual CAP Fund', data: rows.map(r => Math.round(r.actFund)), type: 'line', borderColor: '#059669', borderDash: [5, 4], borderWidth: 2, pointRadius: 3, fill: false }
+        ];
+      } else {
+        datasets = [
+          { label: 'Actual CAP Fund', data: rows.map(r => Math.round(r.actFund)), backgroundColor: 'rgba(16, 185, 129, 0.80)', borderRadius: 4 },
+          { label: 'Engine Formula CAP Fund', data: rows.map(r => Math.round(r.predFund)), backgroundColor: 'rgba(5, 150, 105, 0.40)', borderColor: '#059669', borderWidth: 1.5, borderRadius: 4 },
+          { label: 'Actual FMC Spend', data: rows.map(r => Math.round(r.actFmc)), backgroundColor: 'rgba(29, 111, 242, 0.82)', borderRadius: 4 },
+          { label: 'Engine Predicted FMC', data: rows.map(r => Math.round(r.predFmc)), backgroundColor: 'rgba(245, 158, 11, 0.72)', borderRadius: 4 }
+        ];
+      }
+
       abpState.charts.backtest = new Chart(canvas.getContext('2d'), {
         type: 'bar',
-        data: {
-          labels: rows.map(r => r.key),
-          datasets: [
-            { label: 'Actual CAP Fund', data: rows.map(r => Math.round(r.actFund)), backgroundColor: 'rgba(16, 185, 129, 0.80)', borderRadius: 4 },
-            { label: 'Engine Formula CAP Fund', data: rows.map(r => Math.round(r.predFund)), backgroundColor: 'rgba(5, 150, 105, 0.40)', borderColor: '#059669', borderWidth: 1.5, borderRadius: 4 },
-            { label: 'Actual FMC Spend', data: rows.map(r => Math.round(r.actFmc)), backgroundColor: 'rgba(29, 111, 242, 0.82)', borderRadius: 4 },
-            { label: 'Engine Predicted FMC', data: rows.map(r => Math.round(r.predFmc)), backgroundColor: 'rgba(245, 158, 11, 0.72)', borderRadius: 4 }
-          ]
-        },
+        data: { labels: rows.map(r => r.key), datasets },
         options: {
           responsive: true,
           maintainAspectRatio: false,
           plugins: {
             legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10, weight: 600 } } },
-            tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${fmtCur(ctx.raw)}` } }
+            tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmtCur(c.raw)}` } }
           },
           scales: {
             x: { grid: { display: false }, ticks: { font: { size: 10, weight: 700 } } },
@@ -1890,44 +2527,147 @@ IMPORTANT FORMAT INSTRUCTION: Output clean, well-structured Markdown headings an
       });
     }
 
+    const thead = document.getElementById('theadAbpBacktest');
     const tbody = document.getElementById('tbodyAbpBacktest');
     const tfoot = document.getElementById('tfootAbpBacktest');
-    if (tbody) {
-      tbody.innerHTML = rows.map(r => {
-        const fCls = r.fundAcc >= 95 ? 'badge-green' : (r.fundAcc >= 85 ? 'pl-act-verify' : 'badge-red');
-        const sCls = r.spendAcc >= 85 ? 'badge-green' : (r.spendAcc >= 70 ? 'pl-act-verify' : 'badge-red');
-        return `
+    const badgeCls = (v) => v >= 90 ? 'badge-green' : (v >= 75 ? 'pl-act-verify' : 'badge-red');
+
+    if (cat === 'non_cap' || cat === 'get') {
+      const isGet = cat === 'get';
+      const lbl = isGet ? 'GET' : 'Non-Cap';
+      if (thead) thead.innerHTML = `<tr><th>Period</th><th class="num">Run Hrs</th><th class="num">Act. ${lbl}</th><th class="num">Eng. ${lbl}</th><th class="num">Variance</th><th class="num">${lbl} Match</th></tr>`;
+      if (tbody) {
+        tbody.innerHTML = rows.map(r => {
+          const act = isGet ? r.actGet : r.actNonCap;
+          const pred = isGet ? r.predGet : r.predNonCap;
+          const acc = isGet ? r.getAcc : r.nonCapAcc;
+          return `
+            <tr>
+              <td><strong>${esc(r.key)}</strong></td>
+              <td class="num">${fmtNum(r.runHrs)}</td>
+              <td class="num">${fmtCur(act)}</td>
+              <td class="num"><strong>${fmtCur(pred)}</strong></td>
+              <td class="num">${fmtCur(act - pred)}</td>
+              <td class="num"><span class="badge ${badgeCls(acc)}" style="font-size:9.5px;">${acc.toFixed(1)}%</span></td>
+            </tr>`;
+        }).join('');
+      }
+      if (tfoot) {
+        const tH = rows.reduce((s, r) => s + r.runHrs, 0);
+        const tA = rows.reduce((s, r) => s + (isGet ? r.actGet : r.actNonCap), 0);
+        const tP = rows.reduce((s, r) => s + (isGet ? r.predGet : r.predNonCap), 0);
+        const ov = isGet ? res.overallGetMatchPct : res.overallNonCapMatchPct;
+        tfoot.innerHTML = `<tr><td><strong>Total</strong></td><td class="num"><strong>${fmtNum(tH)}</strong></td><td class="num"><strong>${fmtCur(tA)}</strong></td><td class="num"><strong>${fmtCur(tP)}</strong></td><td class="num"><strong>${fmtCur(tA - tP)}</strong></td><td class="num"><span class="badge badge-blue">${ov.toFixed(1)}%</span></td></tr>`;
+      }
+    } else if (cat === 'all_spend') {
+      if (thead) thead.innerHTML = `<tr><th>Period</th><th class="num">Act. FMC</th><th class="num">Act. Non-Cap</th><th class="num">Act. GET</th><th class="num">Act. Total</th><th class="num">Eng. Total</th><th class="num">Total Match</th></tr>`;
+      if (tbody) {
+        tbody.innerHTML = rows.map(r => `
+          <tr>
+            <td><strong>${esc(r.key)}</strong></td>
+            <td class="num">${fmtCur(r.actFmc)}</td>
+            <td class="num">${fmtCur(r.actNonCap)}</td>
+            <td class="num">${fmtCur(r.actGet)}</td>
+            <td class="num"><strong>${fmtCur(r.actTotal)}</strong></td>
+            <td class="num"><strong>${fmtCur(r.predTotal)}</strong></td>
+            <td class="num"><span class="badge ${badgeCls(r.totalAcc)}" style="font-size:9.5px;">${r.totalAcc.toFixed(1)}%</span></td>
+          </tr>`).join('');
+      }
+      if (tfoot) {
+        const tF = rows.reduce((s, r) => s + r.actFmc, 0);
+        const tN = rows.reduce((s, r) => s + r.actNonCap, 0);
+        const tG = rows.reduce((s, r) => s + r.actGet, 0);
+        const tAT = rows.reduce((s, r) => s + r.actTotal, 0);
+        const tPT = rows.reduce((s, r) => s + r.predTotal, 0);
+        tfoot.innerHTML = `<tr><td><strong>Total</strong></td><td class="num"><strong>${fmtCur(tF)}</strong></td><td class="num"><strong>${fmtCur(tN)}</strong></td><td class="num"><strong>${fmtCur(tG)}</strong></td><td class="num"><strong>${fmtCur(tAT)}</strong></td><td class="num"><strong>${fmtCur(tPT)}</strong></td><td class="num"><span class="badge badge-green">${res.overallTotalMatchPct.toFixed(1)}%</span></td></tr>`;
+      }
+    } else {
+      if (thead) thead.innerHTML = `<tr><th>Period</th><th class="num">Run Hrs</th><th class="num">Act. Fund</th><th class="num">Eng. Fund</th><th class="num">Fund Match</th><th class="num">Act. FMC</th><th class="num">Eng. FMC</th><th class="num">FMC Match</th></tr>`;
+      if (tbody) {
+        tbody.innerHTML = rows.map(r => `
           <tr>
             <td><strong>${esc(r.key)}</strong></td>
             <td class="num">${fmtNum(r.runHrs)}</td>
             <td class="num">${fmtCur(r.actFund)}</td>
             <td class="num"><strong>${fmtCur(r.predFund)}</strong></td>
-            <td class="num"><span class="badge ${fCls}" style="font-size:9.5px;">${r.fundAcc.toFixed(1)}%</span></td>
+            <td class="num"><span class="badge ${badgeCls(r.fundAcc)}" style="font-size:9.5px;">${r.fundAcc.toFixed(1)}%</span></td>
             <td class="num">${fmtCur(r.actFmc)}</td>
             <td class="num"><strong>${fmtCur(r.predFmc)}</strong></td>
-            <td class="num"><span class="badge ${sCls}" style="font-size:9.5px;">${r.spendAcc.toFixed(1)}%</span></td>
-          </tr>
-        `;
+            <td class="num"><span class="badge ${badgeCls(r.spendAcc)}" style="font-size:9.5px;">${r.spendAcc.toFixed(1)}%</span></td>
+          </tr>`).join('');
+      }
+      if (tfoot) {
+        const tHrs = rows.reduce((s, r) => s + r.runHrs, 0);
+        const tAF = rows.reduce((s, r) => s + r.actFund, 0);
+        const tPF = rows.reduce((s, r) => s + r.predFund, 0);
+        const tAC = rows.reduce((s, r) => s + r.actFmc, 0);
+        const tPC = rows.reduce((s, r) => s + r.predFmc, 0);
+        tfoot.innerHTML = `
+          <tr>
+            <td><strong>Total</strong></td>
+            <td class="num"><strong>${fmtNum(tHrs)}</strong></td>
+            <td class="num"><strong>${fmtCur(tAF)}</strong></td>
+            <td class="num"><strong>${fmtCur(tPF)}</strong></td>
+            <td class="num"><span class="badge badge-green">${res.overallFundMatchPct.toFixed(1)}%</span></td>
+            <td class="num"><strong>${fmtCur(tAC)}</strong></td>
+            <td class="num"><strong>${fmtCur(tPC)}</strong></td>
+            <td class="num"><span class="badge badge-blue">${res.overallSpendMatchPct.toFixed(1)}%</span></td>
+          </tr>`;
+      }
+    }
+  }
+
+  function renderFutureAssumptions(res) {
+    const banner = document.getElementById('abpAssumpBanner');
+    if (banner) {
+      banner.innerHTML = `
+        <span class="ml-mf-stat-chip">Horizon: <strong>${esc(getHorizonLabel())}</strong></span>
+        <span class="ml-mf-stat-chip">Model: <strong>${esc(getModeLabel())}</strong></span>
+        <span class="ml-mf-stat-chip">Run-Hours Pace: <strong style="color:var(--brand-blue);">${abpState.runHrsPct}%</strong></span>
+        <span class="ml-mf-stat-chip">USD Parity FX: <strong style="color:#059669;">${abpState.fxPct}%</strong> (Old 2.09× • New 1.16×)</span>
+        <span class="ml-mf-stat-chip">Retired Unit: <strong>60243 Excluded</strong></span>
+      `;
+    }
+
+    const fBody = document.getElementById('tbodyAbpFleetAssump');
+    if (fBody) {
+      fBody.innerHTML = res.fleetSummary.map(f => {
+        const eqPlans = res.activePlans.filter(p => p.u.equipment === f.equipment);
+        const avgPace = eqPlans.length ? eqPlans.reduce((s, p) => s + (p.baseAnnual || 0), 0) / eqPlans.length : 0;
+        const avgRate = eqPlans.length ? eqPlans.reduce((s, p) => s + (p.avgCostHr || 0), 0) / eqPlans.length : 0;
+        const avgBurn = eqPlans.length ? (eqPlans.reduce((s, p) => s + (p.avgBurnRatio || 0), 0) / eqPlans.length) * 100 : 0;
+        const avgNC = eqPlans.length ? eqPlans.reduce((s, p) => s + (p.avgNonCapPerHr || 0), 0) / eqPlans.length : 0;
+        const avgG = eqPlans.length ? eqPlans.reduce((s, p) => s + (p.avgGetPerHr || 0), 0) / eqPlans.length : 0;
+        const domNext = eqPlans.length ? Object.entries(eqPlans.reduce((a, p) => { a[p.nextSlab] = (a[p.nextSlab] || 0) + 1; return a; }, {})).sort((a, b) => b[1] - a[1])[0][0] : '—';
+        return `
+          <tr>
+            <td><strong>${esc(f.equipment)}</strong></td>
+            <td class="num">${f.activeUnits}</td>
+            <td class="num">${fmtNum(Math.round(avgPace))} h</td>
+            <td class="num">₹${fmtNum(Math.round(avgRate))}</td>
+            <td class="num"><span class="badge badge-blue" style="font-size:9.5px;">${avgBurn.toFixed(1)}%</span></td>
+            <td class="num">₹${fmtNum(Math.round(avgNC))}</td>
+            <td class="num">₹${fmtNum(Math.round(avgG))}</td>
+            <td><span class="badge badge-neutral" style="font-size:9.5px;">${esc(domNext)}</span></td>
+          </tr>`;
       }).join('');
     }
-    if (tfoot) {
-      const tHrs = rows.reduce((s, r) => s + r.runHrs, 0);
-      const tAF = rows.reduce((s, r) => s + r.actFund, 0);
-      const tPF = rows.reduce((s, r) => s + r.predFund, 0);
-      const tAC = rows.reduce((s, r) => s + r.actFmc, 0);
-      const tPC = rows.reduce((s, r) => s + r.predFmc, 0);
-      tfoot.innerHTML = `
-        <tr>
-          <td><strong>Total</strong></td>
-          <td class="num"><strong>${fmtNum(tHrs)}</strong></td>
-          <td class="num"><strong>${fmtCur(tAF)}</strong></td>
-          <td class="num"><strong>${fmtCur(tPF)}</strong></td>
-          <td class="num"><span class="badge badge-green">${res.overallFundMatchPct.toFixed(1)}%</span></td>
-          <td class="num"><strong>${fmtCur(tAC)}</strong></td>
-          <td class="num"><strong>${fmtCur(tPC)}</strong></td>
-          <td class="num"><span class="badge badge-blue">${res.overallSpendMatchPct.toFixed(1)}%</span></td>
-        </tr>
-      `;
+
+    const mBody = document.getElementById('tbodyAbpMachineAssump');
+    if (mBody) {
+      mBody.innerHTML = res.machinePlans.map(p => `
+        <tr class="${p.isRetired ? 'pl-row-retired' : ''}">
+          <td><strong>${esc(p.u.mc)}</strong> <span style="font-size:10px;color:var(--text-muted);">${esc(p.u.equipment)}</span></td>
+          <td><span class="badge ${p.u.fleet_cohort === 'New Fleet' ? 'badge-green' : 'badge-neutral'}" style="font-size:9px;">${p.u.fleet_cohort === 'New Fleet' ? 'New' : 'Old'}</span></td>
+          <td class="num">${fmtNum(Math.round(p.baseAnnual || 0))}</td>
+          <td class="num"><strong>${fmtNum(Math.round(p.projHrs || 0))}</strong></td>
+          <td style="font-size:10px;">${p.isRetired ? 'Excluded (Retired Jul 2017)' : p.segments.map(s => `${s.slab}: ${fmtNum(s.hrs)}h`).join(' + ')}</td>
+          <td class="num">${(p.effParity || 0).toFixed(2)}×</td>
+          <td class="num">₹${fmtNum(Math.round(p.avgCostHr || 0))}</td>
+          <td class="num">${((p.avgBurnRatio || 0) * 100).toFixed(1)}%</td>
+          <td class="num">₹${fmtNum(Math.round(p.avgNonCapPerHr || 0))}</td>
+          <td class="num">₹${fmtNum(Math.round(p.avgGetPerHr || 0))}</td>
+        </tr>`).join('');
     }
   }
 
@@ -2027,12 +2767,47 @@ IMPORTANT FORMAT INSTRUCTION: Output clean, well-structured Markdown headings an
     document.getElementById('abpLiveAssumptionChip')?.addEventListener('click', () => openAbpModal('abpWhatIfModal'));
     document.getElementById('btnOpenAbpAiGen')?.addEventListener('click', openAiGenModal);
 
-    // Backtest Year/Slab pills inside Validation Pop-Up
+    // Backtest Year/Slab, Category & Future Assumptions toggles inside Validation Pop-Up
+    document.querySelectorAll('#abpValViewTabs .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        abpState.valTab = btn.getAttribute('data-abpvaltab') || 'history';
+        document.querySelectorAll('#abpValViewTabs .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+        renderAbpBacktestTab(abpState.lastRes || computeAbpEngine());
+        if (abpState.valTab === 'history') requestAnimationFrame(() => abpState.charts.backtest?.resize?.());
+      });
+    });
+    document.querySelectorAll('#abpBtCatPills .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        abpState.btCat = btn.getAttribute('data-abpbtcat') || 'cap_fmc';
+        document.querySelectorAll('#abpBtCatPills .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+        renderAbpBacktestTab(abpState.lastRes || computeAbpEngine());
+      });
+    });
     document.querySelectorAll('#abpBacktestPills .seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         abpState.btMode = btn.getAttribute('data-abpbt') || 'year';
         document.querySelectorAll('#abpBacktestPills .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
         renderAbpBacktestTab(abpState.lastRes || computeAbpEngine());
+      });
+    });
+
+    // Category Breakdown Modal switcher pills
+    document.querySelectorAll('#abpCatModalPills .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        abpState.catModalType = btn.getAttribute('data-abpcatm') || 'Cap Consumption';
+        abpState.catModalMc = 'ALL';
+        abpState.catModalSlab = 'ALL';
+        document.querySelectorAll('#abpCatModalPills .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+        renderCategoryModal();
+      });
+    });
+
+    // Period / Graph Bar Drill-Down Modal category pills
+    document.querySelectorAll('#abpPerCatPills .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        abpState.periodModalCat = btn.getAttribute('data-abppercat') || 'ALL';
+        document.querySelectorAll('#abpPerCatPills .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+        renderPeriodModal();
       });
     });
 

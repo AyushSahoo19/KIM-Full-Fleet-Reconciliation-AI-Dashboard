@@ -10,8 +10,8 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=13.0" />
-  <link rel="stylesheet" href="assets/css/chatbot.css?v=13.0" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=13.1" />
+  <link rel="stylesheet" href="assets/css/chatbot.css?v=13.1" />
 </head>
 <body>
 
@@ -1048,7 +1048,7 @@
           <div class="card-head">
             <div>
               <div class="card-title"><i class="fa-solid fa-chart-line" style="color:var(--brand-blue);"></i> Historical Years Trend → Next Year ABP</div>
-              <div class="card-subtitle">Past yearly CAP Fund &amp; FMC Spend with engine fit projected into your selected horizon</div>
+              <div class="card-subtitle">Click any historical year or projected ABP bar to inspect machine, slab &amp; material VMI breakdown</div>
             </div>
             <span class="badge badge-green" id="abpYearlyMatchBadge">Formula Match</span>
           </div>
@@ -1061,7 +1061,7 @@
           <div class="card-head">
             <div>
               <div class="card-title" id="abpRightChartTitle"><i class="fa-solid fa-layer-group" style="color:#10b981;"></i> Slab-Wise Trend → Upcoming Slab Plan</div>
-              <div class="card-subtitle" id="abpRightChartSub">Switch between Slab Progression and Fleet-Wise Consumption Budget</div>
+              <div class="card-subtitle" id="abpRightChartSub">Click any slab or fleet bar to inspect FMC, Non-Cap, GET &amp; material VMI breakdown</div>
             </div>
             <div class="segmented" id="abpRightChartToggle">
               <button class="seg-btn active" data-abprchart="slab" type="button">Slab Trend</button>
@@ -1206,48 +1206,156 @@
         </div>
       </div>
 
-      <!-- ==================== POP-UP 3: HISTORICAL TREND REVIEW & ENGINE VALIDATION ==================== -->
+      <!-- ==================== POP-UP 3: HISTORICAL TREND REVIEW, ALL-CATEGORY MATCH & FUTURE ASSUMPTIONS ==================== -->
       <div class="abp-modal-backdrop" id="abpValidationModal" aria-hidden="true">
-        <div class="abp-modal abp-modal-lg" role="dialog" aria-modal="true" aria-labelledby="abpValModalTitle">
+        <div class="abp-modal abp-modal-xl" role="dialog" aria-modal="true" aria-labelledby="abpValModalTitle">
           <div class="abp-modal-head">
             <div>
-              <div class="abp-modal-eyebrow"><i class="fa-solid fa-check-double"></i> Historical Review &amp; Engine Backtest Proof</div>
-              <h3 id="abpValModalTitle">Historical Actuals vs. Engine Match (12 Years &amp; 9 Slabs)</h3>
+              <div class="abp-modal-eyebrow"><i class="fa-solid fa-check-double"></i> Historical All-Category Match &amp; Forward Assumptions Audit</div>
+              <h3 id="abpValModalTitle">Historical Actuals vs. Engine Match (CAP, FMC, Non-Cap &amp; GET) + Future Assumptions</h3>
             </div>
-            <div style="display:flex; gap:8px; align-items:center;">
-              <div class="segmented" id="abpBacktestPills">
-                <button class="seg-btn active" data-abpbt="year" type="button">Year-wise Match</button>
-                <button class="seg-btn" data-abpbt="slab" type="button">Slab-wise Match</button>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <div class="segmented" id="abpValViewTabs">
+                <button class="seg-btn active" data-abpvaltab="history" type="button"><i class="fa-solid fa-chart-column"></i> Historical Match</button>
+                <button class="seg-btn" data-abpvaltab="assumptions" type="button"><i class="fa-solid fa-sliders"></i> Future Assumptions</button>
               </div>
               <button type="button" class="abp-modal-close" data-close-modal="abpValidationModal" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
             </div>
           </div>
           <div class="abp-modal-body">
-            <div class="ml-mf-summary-strip" id="abpBacktestSummary" style="margin-bottom:10px;"></div>
-            <div class="grid-2">
-              <div class="chart-box-tall" style="height:280px;">
-                <canvas id="chartAbpBacktest"></canvas>
+            <!-- View A: Historical Match Across All Spend Categories -->
+            <div id="abpValPaneHistory">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+                <div class="segmented" id="abpBtCatPills">
+                  <button class="seg-btn active" data-abpbtcat="cap_fmc" type="button">CAP &amp; FMC</button>
+                  <button class="seg-btn" data-abpbtcat="non_cap" type="button">Non-Cap</button>
+                  <button class="seg-btn" data-abpbtcat="get" type="button">GET</button>
+                  <button class="seg-btn" data-abpbtcat="all_spend" type="button">All Categories</button>
+                </div>
+                <div class="segmented" id="abpBacktestPills">
+                  <button class="seg-btn active" data-abpbt="year" type="button">Year-wise (Y1–Y12)</button>
+                  <button class="seg-btn" data-abpbt="slab" type="button">Slab-wise (S1–S9)</button>
+                </div>
               </div>
-              <div class="table-box" style="max-height:280px; overflow:auto;">
+              <div class="ml-mf-summary-strip" id="abpBacktestSummary" style="margin-bottom:10px;"></div>
+              <div class="grid-2">
+                <div class="chart-box-tall" style="height:290px;">
+                  <canvas id="chartAbpBacktest"></canvas>
+                </div>
+                <div class="table-box" style="max-height:290px; overflow:auto;">
+                  <table class="clean-table pl-compact-table">
+                    <thead id="theadAbpBacktest">
+                      <tr>
+                        <th>Period</th>
+                        <th class="num">Run Hrs</th>
+                        <th class="num">Act. Fund</th>
+                        <th class="num">Eng. Fund</th>
+                        <th class="num">Fund Match</th>
+                        <th class="num">Act. FMC</th>
+                        <th class="num">Eng. FMC</th>
+                        <th class="num">FMC Match</th>
+                      </tr>
+                    </thead>
+                    <tbody id="tbodyAbpBacktest"></tbody>
+                    <tfoot id="tfootAbpBacktest"></tfoot>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- View B: Future Assumptions for Fleets & Machines -->
+            <div id="abpValPaneAssumptions" style="display:none;">
+              <div class="ml-mf-summary-strip" id="abpAssumpBanner" style="margin-bottom:12px;"></div>
+              <div style="font-size:12.5px; font-weight:800; margin-bottom:6px; color:var(--text-primary);">
+                <i class="fa-solid fa-layer-group" style="color:var(--brand-blue);"></i> Fleet-Wise Future Projection Assumptions (Calibrated Rates &amp; Burn Ratios)
+              </div>
+              <div class="table-box" style="max-height:210px; overflow:auto; margin-bottom:14px;">
                 <table class="clean-table pl-compact-table">
                   <thead>
                     <tr>
-                      <th>Period</th>
-                      <th class="num">Run Hrs</th>
-                      <th class="num">Act. Fund</th>
-                      <th class="num">Eng. Fund</th>
-                      <th class="num">Fund Match</th>
-                      <th class="num">Act. FMC</th>
-                      <th class="num">Eng. FMC</th>
-                      <th class="num">FMC Match</th>
+                      <th>Equipment Fleet</th>
+                      <th class="num">Active Units</th>
+                      <th class="num">Avg Pace (Hrs/Yr)</th>
+                      <th class="num">Avg Cost/Hr</th>
+                      <th class="num">FMC Burn %</th>
+                      <th class="num">Non-Cap ₹/Hr</th>
+                      <th class="num">GET ₹/Hr</th>
+                      <th>Dominant Next Slab</th>
                     </tr>
                   </thead>
-                  <tbody id="tbodyAbpBacktest"></tbody>
-                  <tfoot id="tfootAbpBacktest"></tfoot>
+                  <tbody id="tbodyAbpFleetAssump"></tbody>
+                </table>
+              </div>
+
+              <div style="font-size:12.5px; font-weight:800; margin-bottom:6px; color:var(--text-primary);">
+                <i class="fa-solid fa-truck-monster" style="color:#f59e0b;"></i> Machine-Wise Future Assumptions &amp; Slab-Split Parameters
+              </div>
+              <div class="table-box" style="max-height:260px; overflow:auto;">
+                <table class="clean-table pl-compact-table">
+                  <thead>
+                    <tr>
+                      <th>M/C Sl. No. &amp; Fleet</th>
+                      <th>Cohort</th>
+                      <th class="num">Trailing 12M Hrs</th>
+                      <th class="num">Projected Hrs</th>
+                      <th>Slab Split Assumption</th>
+                      <th class="num">Parity</th>
+                      <th class="num">Rate (₹/Hr)</th>
+                      <th class="num">FMC Burn %</th>
+                      <th class="num">Non-Cap ₹/Hr</th>
+                      <th class="num">GET ₹/Hr</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbodyAbpMachineAssump"></tbody>
                 </table>
               </div>
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- ==================== POP-UP 6: SPEND CATEGORY BREAKDOWN (FMC / NON-CAP / GET) ==================== -->
+      <div class="abp-modal-backdrop" id="abpCategoryModal" aria-hidden="true">
+        <div class="abp-modal abp-modal-xl" role="dialog" aria-modal="true" aria-labelledby="abpCatModalTitle">
+          <div class="abp-modal-head">
+            <div>
+              <div class="abp-modal-eyebrow"><i class="fa-solid fa-chart-pie"></i> Spend Category Cost, Machine, Slab &amp; Material VMI Breakdown</div>
+              <h3 id="abpCatModalTitle">Category Breakdown</h3>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <div class="segmented" id="abpCatModalPills">
+                <button class="seg-btn active" data-abpcatm="Cap Consumption" type="button">FMC (CAP)</button>
+                <button class="seg-btn" data-abpcatm="NON-Cap Consumption" type="button">Non-Cap</button>
+                <button class="seg-btn" data-abpcatm="GET" type="button">GET</button>
+                <button class="seg-btn" data-abpcatm="NON_CAP_GET" type="button">Non-Cap + GET</button>
+                <button class="seg-btn" data-abpcatm="ALL" type="button">All Spend</button>
+              </div>
+              <button type="button" class="abp-modal-close" data-close-modal="abpCategoryModal" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+          </div>
+          <div class="abp-modal-body" id="abpCatModalBody"></div>
+        </div>
+      </div>
+
+      <!-- ==================== POP-UP 7: PERIOD / GRAPH BAR DRILL-DOWN (YEAR / SLAB / FLEET) ==================== -->
+      <div class="abp-modal-backdrop" id="abpPeriodModal" aria-hidden="true">
+        <div class="abp-modal abp-modal-xl" role="dialog" aria-modal="true" aria-labelledby="abpPerModalTitle">
+          <div class="abp-modal-head">
+            <div>
+              <div class="abp-modal-eyebrow" id="abpPerModalEyebrow"><i class="fa-solid fa-magnifying-glass-chart"></i> Interactive Graph Bar Breakdown</div>
+              <h3 id="abpPerModalTitle">Period &amp; Material Breakdown</h3>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <div class="segmented" id="abpPerCatPills">
+                <button class="seg-btn active" data-abppercat="ALL" type="button">All Spend</button>
+                <button class="seg-btn" data-abppercat="Cap Consumption" type="button">FMC (CAP)</button>
+                <button class="seg-btn" data-abppercat="NON-Cap Consumption" type="button">Non-Cap</button>
+                <button class="seg-btn" data-abppercat="GET" type="button">GET</button>
+              </div>
+              <button type="button" class="abp-modal-close" data-close-modal="abpPeriodModal" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+          </div>
+          <div class="abp-modal-body" id="abpPerModalBody"></div>
         </div>
       </div>
 
@@ -2950,14 +3058,14 @@
     </div>
   </aside>
 
-  <script src="data/dashboard_data.js?v=13.0"></script>
-  <script src="assets/js/core/app.js?v=13.0"></script>
-  <script src="assets/js/ai/ai_trend_planner.js?v=13.0"></script>
-  <script src="assets/js/ai/material_life_tracker.js?v=13.0"></script>
-  <script src="assets/js/ai/fleet_material_consumption.js?v=13.0"></script>
-  <script src="assets/js/ai/part_life_explorer.js?v=13.0"></script>
-  <script src="assets/js/ai/abp_forecast_engine.js?v=13.0"></script>
-  <script src="assets/js/ai/recon_query_engine.js?v=13.0"></script>
-  <script src="assets/js/ai/chatbot.js?v=13.0"></script>
+  <script src="data/dashboard_data.js?v=13.1"></script>
+  <script src="assets/js/core/app.js?v=13.1"></script>
+  <script src="assets/js/ai/ai_trend_planner.js?v=13.1"></script>
+  <script src="assets/js/ai/material_life_tracker.js?v=13.1"></script>
+  <script src="assets/js/ai/fleet_material_consumption.js?v=13.1"></script>
+  <script src="assets/js/ai/part_life_explorer.js?v=13.1"></script>
+  <script src="assets/js/ai/abp_forecast_engine.js?v=13.2"></script>
+  <script src="assets/js/ai/recon_query_engine.js?v=13.1"></script>
+  <script src="assets/js/ai/chatbot.js?v=13.1"></script>
 </body>
 </html>
