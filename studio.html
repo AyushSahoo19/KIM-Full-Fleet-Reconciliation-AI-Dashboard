@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="assets/css/studio.css?v=1.3" />
+  <link rel="stylesheet" href="assets/css/studio.css?v=1.5" />
 </head>
 <body>
   <div class="st-shell" id="stShell">
@@ -136,65 +136,138 @@
         </div>
       </section>
 
-      <!-- ==================== TAB 1: OVERVIEW (1-TO-1 CLASSIC VISUALIZATION PARITY) ==================== -->
+      <!-- ==================== TAB 1: OVERVIEW (EXACT CLASSIC SEQUENCE & UNIFORM DONUTS) ==================== -->
       <section class="st-view active" id="stView-overview">
-        <div class="st-card st-kpi-strip" id="stOverviewKpis"></div>
-
-        <!-- Row 1: Two Donuts (CAP Value Breakdown + Spend by Category) | CAP Value vs. CAP Consumption Spline Trend -->
-        <div class="st-grid-overview-top">
-          <div class="st-donut-pair">
-            <div class="st-card st-card-pad">
-              <div class="st-card-head" style="margin-bottom:10px;">
-                <div>
-                  <h2 class="st-card-title">CAP Value Breakdown</h2>
-                  <div class="st-card-sub">Allocated fund by fleet</div>
-                </div>
-              </div>
-              <div class="st-chart-stage xs" style="height:230px;"><canvas id="stChartOvCapDonut"></canvas></div>
+        <!-- Row 0: Hero Summary Banner with Year & Slab Sparkline Bars -->
+        <div class="st-hero-banner">
+          <div class="st-hero-pane">
+            <div class="st-hero-top">
+              <span>CAP Value Overview (Budget)</span>
+              <span class="st-hero-tag">Run Hrs × Cost/Hr × Parity</span>
             </div>
-
-            <div class="st-card st-card-pad">
-              <div class="st-card-head" style="margin-bottom:10px;">
+            <div class="st-hero-content">
+              <div class="st-hero-stat">
+                <div class="st-hero-icon"><i class="fa-solid fa-trophy"></i></div>
                 <div>
-                  <h2 class="st-card-title">Spend by Category</h2>
-                  <div class="st-card-sub">FMC, Non-Cap &amp; GET</div>
+                  <div class="st-hero-val" id="stHeroCapVal">₹699.75M</div>
+                  <div class="st-hero-sub" id="stHeroCapSub">4,50,274 Run Hrs • 21 Active Units</div>
                 </div>
               </div>
-              <div class="st-chart-stage xs" style="height:230px;"><canvas id="stChartOvCatDonut"></canvas></div>
+              <div class="st-spark-bars" id="stSparkCapValue"></div>
             </div>
           </div>
 
-          <div class="st-card st-card-pad">
-            <div class="st-card-head" style="margin-bottom:10px;">
-              <div>
-                <h2 class="st-card-title">CAP Value vs. CAP Consumption Trend</h2>
-                <div class="st-card-sub">Click any point to inspect yearly breakdown</div>
-              </div>
-              <span class="st-badge blue" id="stOvSplineBadge">YEAR 1–12</span>
+          <div class="st-hero-pane">
+            <div class="st-hero-top">
+              <span>CAP Consumption Overview (Actual)</span>
+              <span class="st-hero-tag">Slab-wise Spend Profile</span>
             </div>
-            <div class="st-chart-stage xs" style="height:230px;"><canvas id="stChartOvSpline"></canvas></div>
+            <div class="st-hero-content">
+              <div class="st-hero-stat">
+                <div class="st-hero-icon"><i class="fa-solid fa-chart-simple"></i></div>
+                <div>
+                  <div class="st-hero-val" id="stHeroCapCons">₹844.00M</div>
+                  <div class="st-hero-sub" id="stHeroConsSub">Total ₹1,058.45M • FMC Gap -₹144.25M</div>
+                </div>
+              </div>
+              <div class="st-spark-bars" id="stSparkCapCons"></div>
+            </div>
           </div>
         </div>
 
-        <!-- Row 2: Slab-wise CAP Value vs. CAP Consumption — Bar Comparison & Trend -->
+        <!-- Row 1: 4 Primary KPIs (Exact Classic Sequence: CAP Value → CAP Consumption → Total Spend → Net CAP Variance) -->
+        <div class="st-card st-kpi-strip cols-4" id="stOverviewKpis"></div>
+
+        <!-- Row 2: 3-Column Bento Grid (Uniform CAP Value Breakdown Donut | Uniform Spend by Category Donut | Spline Trend) -->
+        <div class="st-grid-3-bento">
+          <!-- Left Card (Below CAP Value): CAP Value Breakdown Donut -->
+          <div class="st-card st-card-pad st-donut-card">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title">CAP Value Breakdown</h2>
+                <div class="st-card-sub" id="stOvCapDonutSub">Allocated CAP Fund by Fleet</div>
+              </div>
+              <div class="st-seg" id="stOvCapBreakSeg">
+                <button type="button" class="st-seg-btn active" data-cvmode="fleet">Fleet</button>
+                <button type="button" class="st-seg-btn" data-cvmode="slab">Slab</button>
+              </div>
+            </div>
+            <div class="st-donut-stage">
+              <canvas id="stChartOvCapDonut"></canvas>
+              <div class="st-donut-center">
+                <div class="st-donut-center-val" id="stOvCapCenter">₹699.75M</div>
+                <div class="st-donut-center-lbl">CAP Value</div>
+              </div>
+            </div>
+            <div class="st-clean-legend" id="stOvCapLegend"></div>
+          </div>
+
+          <!-- Middle Card (Uniform Size): Spend by Category Donut -->
+          <div class="st-card st-card-pad st-donut-card">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title">Spend by Category</h2>
+                <div class="st-card-sub">FMC Cap vs. Non-Cap vs. GET</div>
+              </div>
+            </div>
+            <div class="st-donut-stage">
+              <canvas id="stChartOvCatDonut"></canvas>
+              <div class="st-donut-center">
+                <div class="st-donut-center-val" id="stOvCatCenter">₹1,058.45M</div>
+                <div class="st-donut-center-lbl">Total Spend</div>
+              </div>
+            </div>
+            <div class="st-clean-legend" id="stOvCatLegend"></div>
+          </div>
+
+          <!-- Right Card: CAP Value vs. CAP Consumption Trend -->
+          <div class="st-card st-card-pad st-spline-card">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title">CAP Value vs. CAP Consumption Trend</h2>
+                <div class="st-card-sub">Allocated budget vs. actual spare consumption</div>
+              </div>
+              <div class="st-seg" id="stOvSplineSeg">
+                <button type="button" class="st-seg-btn active" data-trmode="year">Year-wise</button>
+                <button type="button" class="st-seg-btn" data-trmode="slab">Slab-wise</button>
+                <button type="button" class="st-seg-btn" data-trmode="cumulative">Cumulative</button>
+              </div>
+            </div>
+            <div class="st-chart-stage"><canvas id="stChartOvSpline"></canvas></div>
+          </div>
+        </div>
+
+        <!-- Row 3: Slab-wise CAP Value vs. CAP Consumption — Bar Comparison & Trend -->
         <div class="st-card st-card-pad">
           <div class="st-card-head">
             <div>
               <h2 class="st-card-title">Slab-wise CAP Value vs. CAP Consumption — Bar Comparison &amp; Trend</h2>
-              <div class="st-card-sub">Click any slab bar to inspect machine &amp; material breakdown</div>
+              <div class="st-card-sub" id="stOvSlabSub">Contractual SMR Slab CAP Value vs. Actual FMC CAP Consumption with trend overlay</div>
             </div>
-            <span class="st-badge neutral" id="stOvSlabBarBadge">SLAB 1–9</span>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <span class="st-badge red" id="stOvSlabHighlight">Peak Overrun: SLAB 4</span>
+              <div class="st-seg" id="stOvSlabModeSeg">
+                <button type="button" class="st-seg-btn active" data-slmode="combo">Bar + Trend</button>
+                <button type="button" class="st-seg-btn" data-slmode="bars">Bars Only</button>
+                <button type="button" class="st-seg-btn" data-slmode="variance">Net Variance</button>
+              </div>
+            </div>
           </div>
           <div class="st-chart-stage"><canvas id="stChartOvSlabCompare"></canvas></div>
         </div>
 
-        <!-- Row 3: M/C Serial Number Comparison | Slab-wise Trends Across M/C Serial Numbers -->
+        <!-- Row 4: M/C Serial Number Comparison | Slab-wise Trends Across M/C Serial Numbers -->
         <div class="st-grid-2">
           <div class="st-card st-card-pad">
             <div class="st-card-head">
               <div>
                 <h2 class="st-card-title" id="stOvUnitCompTitle">M/C Serial Number Comparison</h2>
-                <div class="st-card-sub">CAP Fund vs. FMC Spend by serial number</div>
+                <div class="st-card-sub">Compare CAP Value, FMC Spend, Net Balance &amp; Run Hrs across serial numbers</div>
+              </div>
+              <div class="st-seg" id="stOvUnitMetricSeg">
+                <button type="button" class="st-seg-btn active" data-um="cap_vs_fmc">CAP vs FMC</button>
+                <button type="button" class="st-seg-btn" data-um="variance">Net Balance</button>
+                <button type="button" class="st-seg-btn" data-um="run_hrs">Run Hrs</button>
               </div>
             </div>
             <div class="st-chart-stage sm"><canvas id="stChartOvUnitComp"></canvas></div>
@@ -204,37 +277,40 @@
             <div class="st-card-head">
               <div>
                 <h2 class="st-card-title" id="stOvUnitTrendTitle">Slab-wise Trends Across M/C Serial Numbers</h2>
-                <div class="st-card-sub">Compare serial-number FMC progression across slabs</div>
+                <div class="st-card-sub">Track slab-to-slab progression across individual machines</div>
+              </div>
+              <div class="st-seg" id="stOvUnitTrendSeg">
+                <button type="button" class="st-seg-btn active" data-ut="fmc">FMC</button>
+                <button type="button" class="st-seg-btn" data-ut="cap_value">CAP Fund</button>
+                <button type="button" class="st-seg-btn" data-ut="variance">Variance</button>
+                <button type="button" class="st-seg-btn" data-ut="total_spend">Total</button>
               </div>
             </div>
             <div class="st-chart-stage sm"><canvas id="stChartOvUnitSlabs"></canvas></div>
           </div>
         </div>
 
-        <!-- Row 4: M/C Serial Number Performance & Slab Consumption Matrix -->
+        <!-- Row 5: M/C Serial Number Performance & Slab Consumption Matrix -->
         <div class="st-card st-card-pad">
           <div class="st-card-head">
             <div>
               <h2 class="st-card-title">M/C Serial Number Performance &amp; Slab Consumption Matrix</h2>
               <div class="st-card-sub">Click any unit row to inspect its ABP &amp; slab plan</div>
             </div>
-            <span class="st-badge neutral" id="stOvUnitCount">21 Units</span>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <span class="st-badge neutral" id="stOvUnitCount">21 Units</span>
+              <div class="st-seg" id="stOvMatrixModeSeg">
+                <button type="button" class="st-seg-btn active" data-mm="summary">Unit Summary</button>
+                <button type="button" class="st-seg-btn" data-mm="slab_fmc">Slab FMC Matrix</button>
+                <button type="button" class="st-seg-btn" data-mm="slab_cap">Slab CAP Matrix</button>
+              </div>
+            </div>
           </div>
-          <div class="st-table-wrap" style="max-height:320px;">
+          <div class="st-table-wrap" style="max-height:340px;">
             <table class="st-table">
-              <thead>
-                <tr>
-                  <th>M/C Sl. No. &amp; Fleet</th>
-                  <th class="num">Run Hrs</th>
-                  <th class="num">CAP Fund</th>
-                  <th class="num">FMC Spend</th>
-                  <th class="num">Non-Cap</th>
-                  <th class="num">GET</th>
-                  <th class="num">Net Balance</th>
-                  <th>Peak Slab</th>
-                </tr>
-              </thead>
+              <thead id="stTheadOvUnits"></thead>
               <tbody id="stTbodyOvUnits"></tbody>
+              <tfoot id="stTfootOvUnits"></tfoot>
             </table>
           </div>
         </div>
@@ -773,6 +849,6 @@
   <script src="data/dashboard_data.js?v=13.6"></script>
   <script src="assets/js/ai/abp_forecast_engine.js?v=13.6"></script>
   <script src="assets/js/ai/recon_query_engine.js?v=13.6"></script>
-  <script src="assets/js/studio/studio_app.js?v=1.3"></script>
+  <script src="assets/js/studio/studio_app.js?v=1.5"></script>
 </body>
 </html>
