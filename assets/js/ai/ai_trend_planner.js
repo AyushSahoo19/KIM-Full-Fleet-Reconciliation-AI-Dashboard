@@ -370,14 +370,33 @@
       g.targetSlabs.add(slabLabel);
     };
 
+    const mlByMat = {};
+    (getData().materialLife || []).forEach(m => { mlByMat[m.material] = m; });
+
     unitPredictions.forEach(pred => {
       const model = pred.unit.model;
+      const mc = pred.unit.mc;
+      const step = pred.unit.slab_step || 5000;
       const targetSlab = pred.targetSlabLabel;
       const modelLines = allCc.filter(r => r.model === model && (Number(r.qty) || 0) > 0);
       const modelSlabsSet = new Set(modelLines.map(r => r.slab).filter(s => s && s !== 'Unassigned'));
       const totalDistinctSlabs = Math.max(1, modelSlabsSet.size);
+      const addedForUnit = new Set();
 
-      // 1. Peer Slab Actuals (highest confidence: rank 1)
+      // 0. Exact HMR Material Life-Cycle Replacements due across the target slab step (highest engineering precision!)
+      (getData().materialLife || []).forEach(ml => {
+        const lifeH = Number(ml.median_life_hmr || ml.avg_life_hmr) || 0;
+        if (ml.life_basis !== 'Exact HMR' || lifeH < 100 || (ml.intervals_count || 0) < 3) return;
+        const ms = (ml.machines || []).find(x => x.mc === mc);
+        if (!ms || ms.status === 'dormant' || (ms.elapsed_pct || 0) > 180) return;
+        if ((ms.events_count || 0) < 2 && (ml.intervals_count || 0) < 6) return;
+        const cycles = Math.max(1, Math.min(Math.round(step / lifeH), Math.ceil(step / Math.max(300, lifeH))));
+        const qty = cycles * (ml.avg_qty_per_replace || 1);
+        addDemand(ml.material, ml.description, ml.category, `HMR Life Cycle (${Math.round(lifeH)}h)`, 1, qty, Number(ml.unit_rate) || 0, mc, targetSlab);
+        addedForUnit.add(ml.material);
+      });
+
+      // 1. Peer Slab Actuals (rank 1)
       const peerLines = modelLines.filter(r => r.slab === targetSlab);
       const peerMachinesCount = Math.max(1, new Set(peerLines.map(r => r.mc)).size);
       const peerByMat = {};
@@ -388,8 +407,8 @@
         peerByMat[mat].qty += Number(r.qty) || 0;
         peerByMat[mat].spend += Number(r.total_consumption) || 0;
       });
-      const addedForUnit = new Set();
       Object.entries(peerByMat).forEach(([mat, info]) => {
+        if (addedForUnit.has(mat)) return;
         const expectedQty = info.qty / peerMachinesCount;
         const rate = info.qty > 0 ? info.spend / info.qty : 0;
         addDemand(mat, info.desc, info.cat, 'Peer Slab Actual', 1, expectedQty, rate, pred.unit.mc, targetSlab);
@@ -659,10 +678,14 @@
     setPillCount('verify', `Verify Stock (${verifyCnt})`);
     setPillCount('instock', `Keep In Stock (${stockCnt})`);
 
+    const lifeLookup = {};
+    (getData().materialLife || []).forEach(ml => { lifeLookup[ml.material] = ml; });
+
     const filtered = umcItems.filter(i => {
       if (plState.umcActionFilter !== 'ALL' && i.actionKey !== plState.umcActionFilter) return false;
       if (plState.umcSearch) {
-        const hay = `${i.material} ${i.description} ${i.category} ${i.basis} ${i.machines}`.toLowerCase();
+        const umcCode = lifeLookup[i.material]?.umc_no || '';
+        const hay = `${i.material} ${umcCode} ${i.description} ${i.category} ${i.basis} ${i.machines}`.toLowerCase();
         if (!hay.includes(plState.umcSearch)) return false;
       }
       return true;
@@ -675,9 +698,6 @@
       return;
     }
 
-    const lifeLookup = {};
-    (getData().materialLife || []).forEach(ml => { lifeLookup[ml.material] = ml; });
-
     tbody.innerHTML = filtered.slice(0, 150).map(item => {
       const catBadge = item.category === 'GET' ? 'badge-purple'
         : (item.category === 'NON-Cap Consumption' ? 'badge-amber' : 'badge-blue');
@@ -689,6 +709,7 @@
         ? `<span style="color:var(--text-muted); font-size:11px;">Unmapped</span>`
         : `<strong style="color:${item.vmiAvail < item.predictedQty ? '#dc2626' : '#059669'};">${fmtNum(item.vmiAvail)}</strong>`;
       const ml = lifeLookup[item.material];
+      const sapUmc = ml?.umc_no ? `<div style="font-size:9.5px;color:#059669;font-weight:700;">UMC: ${esc(ml.umc_no)}</div>` : '';
       const lifeHint = ml
         ? `<div style="font-size:10px;color:var(--brand-blue);font-weight:600;margin-top:2px;"><i class="fa-solid fa-heart-pulse"></i> Life: ${Math.round(ml.avg_life_days)}d (${fmtNum(ml.avg_life_hmr, 0)} HMR) • ${esc(ml.sub_category)}</div>`
         : '';
@@ -697,6 +718,7 @@
         <tr>
           <td>
             <strong>${esc(item.material)}</strong>
+            ${sapUmc}
             <div style="font-size:10px;color:var(--text-muted);">${esc(item.machines)}</div>
           </td>
           <td>

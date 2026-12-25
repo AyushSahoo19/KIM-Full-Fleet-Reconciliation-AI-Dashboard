@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=11.1" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=11.2" />
   <link rel="stylesheet" href="assets/css/chatbot.css?v=9.1" />
 </head>
 <body>
@@ -1005,9 +1005,10 @@
             <option value="ALL">All Active Units</option>
           </select>
           <select id="abpBurnMode" class="pl-select" title="Consumption Forecast Calibration">
-            <option value="calibrated">Burn: Auto-Calibrated</option>
-            <option value="contractual">Burn: 100% CAP Budget</option>
-            <option value="conservative">Burn: Conservative (+10%)</option>
+            <option value="bom_hybrid">Model: Life + Slab + Yearly BOM</option>
+            <option value="slab_calibrated">Model: Maturity Slab Trend</option>
+            <option value="contractual">Model: 100% CAP Budget Ceiling</option>
+            <option value="conservative">Model: Conservative BOM (+10%)</option>
           </select>
           <button class="btn btn-soft btn-sm" id="btnResetAbp" type="button" style="height:30px; padding:0 9px;" title="Reset ABP Assumptions">
             <i class="fa-solid fa-rotate-left"></i>
@@ -1115,6 +1116,12 @@
             <option value="Operational Impact">Operational Impact</option>
             <option value="GET / Wear Part">GET / Wear Part</option>
           </select>
+          <select id="abpProcDriver" class="pl-select" title="Forecast Driver">
+            <option value="ALL">All Forecast Drivers</option>
+            <option value="HMR Life Cycle">HMR Life Cycle (Exact HMR)</option>
+            <option value="Peer Slab Trend">Peer Slab Trend</option>
+            <option value="Yearly Trend">Yearly Recurring Trend</option>
+          </select>
           <select id="abpProcAction" class="pl-select" title="VMI Action">
             <option value="ALL">All VMI Status</option>
             <option value="ORDER NOW">ORDER NOW (Deficit)</option>
@@ -1139,14 +1146,15 @@
             <table class="clean-table pl-compact-table">
               <thead>
                 <tr>
-                  <th>Material (UMC &amp; Desc)</th>
+                  <th>Part No. / SAP UMC</th>
                   <th>Sub-Cat / Type</th>
-                  <th>Planning Basis &amp; Slab</th>
-                  <th class="num">Avg / High Life</th>
+                  <th>Forecast Driver &amp; Slab</th>
+                  <th class="num">Exact HMR Life</th>
                   <th class="num">ABP Qty</th>
+                  <th class="num">ABP Spend</th>
                   <th class="num">VMI Avail.</th>
                   <th class="num">Net Order</th>
-                  <th class="num">Est. Order Cost</th>
+                  <th class="num">Net Order Cost</th>
                   <th>VMI Action</th>
                 </tr>
               </thead>
@@ -2813,14 +2821,14 @@
     </div>
   </aside>
 
-  <script src="data/dashboard_data.js?v=11.1"></script>
-  <script src="assets/js/core/app.js?v=11.1"></script>
-  <script src="assets/js/ai/ai_trend_planner.js?v=11.1"></script>
-  <script src="assets/js/ai/material_life_tracker.js?v=11.1"></script>
-  <script src="assets/js/ai/fleet_material_consumption.js?v=11.1"></script>
-  <script src="assets/js/ai/part_life_explorer.js?v=11.1"></script>
-  <script src="assets/js/ai/abp_forecast_engine.js?v=11.1"></script>
-  <script src="assets/js/ai/recon_query_engine.js?v=11.1"></script>
-  <script src="assets/js/ai/chatbot.js?v=11.1"></script>
+  <script src="data/dashboard_data.js?v=11.2"></script>
+  <script src="assets/js/core/app.js?v=11.2"></script>
+  <script src="assets/js/ai/ai_trend_planner.js?v=11.2"></script>
+  <script src="assets/js/ai/material_life_tracker.js?v=11.2"></script>
+  <script src="assets/js/ai/fleet_material_consumption.js?v=11.2"></script>
+  <script src="assets/js/ai/part_life_explorer.js?v=11.2"></script>
+  <script src="assets/js/ai/abp_forecast_engine.js?v=11.2"></script>
+  <script src="assets/js/ai/recon_query_engine.js?v=11.2"></script>
+  <script src="assets/js/ai/chatbot.js?v=11.2"></script>
 </body>
 </html>
