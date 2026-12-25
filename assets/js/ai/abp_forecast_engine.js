@@ -20,18 +20,22 @@
     runHrsPct: 100,          // % of trailing 12M pace (60 - 140)
     fxPct: 100,              // % of latest contractual parity (85 - 125)
     burnMode: 'bom_hybrid',  // 'bom_hybrid' | 'slab_calibrated' | 'contractual' | 'conservative'
-    // Procurement sub-tab filters
+    // Procurement filters
     procSpendCat: 'ALL',
     procSubCat: 'ALL',
     procDriver: 'ALL',       // 'ALL' | 'HMR Life Cycle' | 'Peer Slab Trend' | 'Yearly Trend'
     procAction: 'ALL',
     procSearch: '',
-    // Backtest view toggle
+    // Visual & Modal states
+    rightChartMode: 'slab',  // 'slab' | 'fleet'
     btMode: 'year',          // 'year' | 'slab'
     currencyMode: 'M',
     darkMode: false,
-    lastAbpCsvRows: [],
-    lastProcCsvRows: [],
+    lastRes: null,
+    lastAiPlanText: '',
+    aiGenerating: false,
+    activeModalMc: null,
+    activeModalMat: null,
     charts: {},
     modelCache: null
   };
@@ -689,6 +693,7 @@
           driversArr: Array.from(p.drivers),
           basis: basisNote,
           plannedQty,
+          unitRate: p.unitRate,
           vmiAvail: vmi,
           netOrder,
           totalPlannedVal,
@@ -698,7 +703,8 @@
           highHmr,
           avgDays,
           slabsTxt: Array.from(p.targetSlabs).sort((a, b) => slabNum(a) - slabNum(b)).join(', '),
-          unitsCount: p.targetUnits.size
+          unitsCount: p.targetUnits.size,
+          targetUnitsList: Array.from(p.targetUnits).sort()
         };
       });
 
@@ -760,24 +766,138 @@
     const actW = { 'ORDER NOW': 0, 'VERIFY STOCK': 1, 'PLAN REORDER': 2, 'IN STOCK': 3 };
     procRows.sort((a, b) => (actW[a.action] - actW[b.action]) || (b.estOrderCost - a.estOrderCost) || (b.totalPlannedVal - a.totalPlannedVal));
 
+    // Build Fleet-Wise Consumption Summary across active cohort
+    const eqOrder = ['DUMPER', 'TRACK DOZER', 'WHEEL LOADER', 'WHEEL DOZER', 'GRADER', 'WATER SPRINKLER'];
+    const fleetBuckets = {};
+    activePlans.forEach(p => {
+      const eq = p.u.equipment;
+      if (!fleetBuckets[eq]) {
+        fleetBuckets[eq] = { equipment: eq, activeUnits: 0, hrs: 0, fund: 0, fmc: 0, nonCap: 0, get: 0, total: 0, net: 0, mcs: new Set() };
+      }
+      const g = fleetBuckets[eq];
+      g.activeUnits += 1;
+      g.hrs += p.projHrs;
+      g.fund += p.projFund;
+      g.fmc += p.projFmc;
+      g.nonCap += p.projNonCap;
+      g.get += p.projGet;
+      g.total += p.projTotal;
+      g.net += p.projNet;
+      g.mcs.add(p.u.mc);
+    });
+    const fleetSummary = Object.values(fleetBuckets)
+      .sort((a, b) => (eqOrder.indexOf(a.equipment) === -1 ? 99 : eqOrder.indexOf(a.equipment)) - (eqOrder.indexOf(b.equipment) === -1 ? 99 : eqOrder.indexOf(b.equipment)))
+      .map(g => {
+        const eqParts = allBomItems.filter(r => r.targetUnitsList.some(mc => g.mcs.has(mc)));
+        const eqOrderNow = eqParts.filter(r => r.action === 'ORDER NOW').length;
+        return {
+          ...g,
+          partsCount: eqParts.length,
+          orderNowCount: eqOrderNow,
+          utilPct: g.fund > 0 ? (g.fmc / g.fund) * 100 : 0
+        };
+      });
+
+    const actionCounts = {
+      ALL: allBomItems.length,
+      'ORDER NOW': allBomItems.filter(r => r.action === 'ORDER NOW').length,
+      'VERIFY STOCK': allBomItems.filter(r => r.action === 'VERIFY STOCK').length,
+      'PLAN REORDER': allBomItems.filter(r => r.action === 'PLAN REORDER').length,
+      'IN STOCK': allBomItems.filter(r => r.action === 'IN STOCK').length
+    };
+
     return {
       scopedFleet,
       targetFleet,
       activePlans,
       machinePlans,
+      fleetSummary,
       abpTotals,
       bomTotals,
       yearlyHistory,
       slabHistory,
       overallFundMatchPct,
       overallSpendMatchPct,
+      allBomItems,
       procRows,
+      actionCounts,
       procSummary: { allProcCount, allOrderNowCount, allNetOrderCost, allInStockCount, lifeDriverCount }
     };
   }
 
   // ==========================================================================
-  // RENDER UNIFIED ABP & FORECAST WORKSPACE
+  // MODAL HELPERS & SIMPLE MARKDOWN RENDERER (FOR AI PLAN GENERATOR)
+  // ==========================================================================
+  function openAbpModal(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.add('open');
+    el.setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeAbpModal(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.remove('open');
+    el.setAttribute('aria-hidden', 'true');
+    if (!document.querySelector('.abp-modal-backdrop.open')) {
+      document.body.style.overflow = '';
+    }
+  }
+
+  function renderAiMarkdown(md) {
+    if (!md) return '';
+    let html = esc(md);
+    html = html.replace(/^####\s+(.+)$/gm, '<h4>$1</h4>');
+    html = html.replace(/^###\s+(.+)$/gm, '<h3>$1</h3>');
+    html = html.replace(/^##\s+(.+)$/gm, '<h3>$1</h3>');
+    html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+    html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+    const lines = html.split('\n');
+    let out = '', inUl = false, inOl = false;
+    const closeL = () => {
+      if (inUl) { out += '</ul>'; inUl = false; }
+      if (inOl) { out += '</ol>'; inOl = false; }
+    };
+    for (const raw of lines) {
+      const l = raw.trim();
+      if (!l) { closeL(); continue; }
+      if (l.startsWith('<h3') || l.startsWith('<h4')) { closeL(); out += l; }
+      else if (/^[-*_]{3,}$/.test(l)) { closeL(); out += '<hr style="border:none;border-top:1px solid var(--border-light);margin:8px 0;" />'; }
+      else if (/^[-*•]\s+/.test(l)) {
+        if (inOl) { out += '</ol>'; inOl = false; }
+        if (!inUl) { out += '<ul>'; inUl = true; }
+        out += `<li>${l.replace(/^[-*•]\s+/, '')}</li>`;
+      } else if (/^\d+\.\s+/.test(l)) {
+        if (inUl) { out += '</ul>'; inUl = false; }
+        if (!inOl) { out += '<ol>'; inOl = true; }
+        out += `<li>${l.replace(/^\d+\.\s+/, '')}</li>`;
+      } else {
+        closeL();
+        out += `<p style="margin:5px 0;">${l}</p>`;
+      }
+    }
+    closeL();
+    return out;
+  }
+
+  function getHorizonLabel() {
+    return abpState.horizon === 'next_slab'
+      ? 'Full Next Upcoming Slab'
+      : (abpState.horizon === '6m_h1' ? '6-Month H1 Plan' : 'Next Year ABP (12M)');
+  }
+
+  function getModeLabel() {
+    return abpState.burnMode === 'bom_hybrid'
+      ? '3-Pillar Life + Slab + Yearly BOM'
+      : (abpState.burnMode === 'slab_calibrated' ? 'Maturity Slab Trend'
+        : (abpState.burnMode === 'contractual' ? '100% CAP Ceiling' : 'Conservative BOM (+10%)'));
+  }
+
+  // ==========================================================================
+  // RENDER UNIFIED SINGLE-PAGE ABP PLANNER STUDIO
   // ==========================================================================
   function render() {
     const panel = document.getElementById('view-forecast');
@@ -785,39 +905,73 @@
     initControlsOnce();
 
     const res = computeAbpEngine();
+    abpState.lastRes = res;
 
+    // 1. Quick Fleet Pills (always built from active cohort so user can switch fleet in 1 click)
+    const pillsHost = document.getElementById('abpFleetPills');
+    if (pillsHost) {
+      const fleetAll = (getData().fleetMeta || []).filter(u =>
+        u.mc !== '60243' && (abpState.cohort === 'ALL' || u.fleet_cohort === abpState.cohort)
+      );
+      const eqOrder = ['DUMPER', 'TRACK DOZER', 'WHEEL LOADER', 'WHEEL DOZER', 'GRADER', 'WATER SPRINKLER'];
+      const shortNames = { 'DUMPER': 'Dumper', 'TRACK DOZER': 'Track Dozer', 'WHEEL LOADER': 'Wheel Loader', 'WHEEL DOZER': 'Wheel Dozer', 'GRADER': 'Grader', 'WATER SPRINKLER': 'Sprinkler' };
+      const counts = {};
+      fleetAll.forEach(u => { counts[u.equipment] = (counts[u.equipment] || 0) + 1; });
+
+      const pillDefs = [{ key: 'ALL', label: 'All Fleet', cnt: fleetAll.length }];
+      eqOrder.forEach(eq => {
+        if (counts[eq]) pillDefs.push({ key: eq, label: shortNames[eq] || eq, cnt: counts[eq] });
+      });
+      pillsHost.innerHTML = pillDefs.map(p => `
+        <button type="button" class="abp-fleet-pill ${abpState.fleet === p.key ? 'active' : ''}" data-abpfleet="${esc(p.key)}">
+          <span>${esc(p.label)}</span><span class="pill-cnt">(${p.cnt})</span>
+        </button>
+      `).join('');
+      pillsHost.querySelectorAll('.abp-fleet-pill').forEach(btn => {
+        btn.addEventListener('click', () => {
+          abpState.fleet = btn.getAttribute('data-abpfleet') || 'ALL';
+          abpState.mc = 'ALL';
+          render();
+        });
+      });
+    }
+
+    // 2. Machine dropdown
     const mcSel = document.getElementById('abpMcFilter');
     if (mcSel) {
       const activeList = res.scopedFleet.filter(u => u.mc !== '60243');
-      mcSel.innerHTML = `<option value="ALL">All Active Units (${activeList.length})</option>` +
+      mcSel.innerHTML = `<option value="ALL">All Active Machines (${activeList.length})</option>` +
         activeList.map(u => `<option value="${esc(u.mc)}">${esc(u.mc)} — ${esc(u.equipment)} (${u.fleet_cohort === 'New Fleet' ? 'New' : 'Old'})</option>`).join('');
       if (abpState.mc !== 'ALL' && !activeList.some(u => u.mc === abpState.mc)) abpState.mc = 'ALL';
       mcSel.value = abpState.mc;
     }
 
-    abpState.lastAbpCsvRows = res.machinePlans.map(p => [
-      p.u.mc, p.u.equipment, p.u.model, p.u.fleet_cohort, p.curSlab, p.nextSlab,
-      p.hrsToNext, p.daysToNext ?? 'Retired', p.projHrs, p.effParity.toFixed(2),
-      p.projFund.toFixed(2), p.projFmc.toFixed(2), p.projNonCap.toFixed(2), p.projGet.toFixed(2),
-      p.projTotal.toFixed(2), p.projNet.toFixed(2)
-    ]);
+    // 3. Header badges & live assumption chip
+    const matchPill = document.getElementById('abpHeaderMatchPill');
+    if (matchPill) matchPill.textContent = `${res.overallFundMatchPct.toFixed(1)}%`;
 
-    abpState.lastProcCsvRows = res.procRows.map(r => [
-      r.material, r.umcNo || '', r.description, r.subCat, r.spendCat, r.primaryDriver,
-      r.slabsTxt, r.unitsCount, r.basis, Math.round(r.avgHmr), Math.round(r.highHmr), Math.round(r.avgDays),
-      r.plannedQty, r.totalPlannedVal.toFixed(2), r.vmiAvail === null ? 'UNMAPPED' : r.vmiAvail, r.netOrder, r.estOrderCost.toFixed(2), r.action
-    ]);
+    const isModified = abpState.runHrsPct !== 100 || abpState.fxPct !== 100;
+    const wiBadge = document.getElementById('abpWhatIfBadge');
+    if (wiBadge) wiBadge.style.display = isModified ? 'inline-block' : 'none';
+    const liveAssump = document.getElementById('abpLiveAssumptionChip');
+    if (liveAssump) {
+      liveAssump.innerHTML = `<i class="fa-solid fa-gauge"></i> Pace <strong>${abpState.runHrsPct}%</strong> • FX <strong>${abpState.fxPct}%</strong>`;
+    }
+    const scopePill = document.getElementById('abpScopePill');
+    if (scopePill) {
+      const scopeTxt = abpState.mc !== 'ALL'
+        ? `Machine ${abpState.mc}`
+        : (abpState.fleet !== 'ALL' ? `${abpState.fleet} Fleet` : 'All Fleet');
+      scopePill.textContent = `${scopeTxt} • ${res.activePlans.length} Active Unit${res.activePlans.length === 1 ? '' : 's'}`;
+    }
 
-    const horizonLbl = abpState.horizon === 'next_slab'
-      ? 'Full Next Upcoming Slab'
-      : (abpState.horizon === '6m_h1' ? '6-Month H1 Plan' : 'Next Year ABP (12M)');
-
+    const horizonLbl = getHorizonLabel();
     const modeTag = abpState.burnMode === 'bom_hybrid'
       ? '1-to-1 BOM Driven'
       : (abpState.burnMode === 'slab_calibrated' ? 'Maturity Slab Trend'
         : (abpState.burnMode === 'contractual' ? '100% CAP Ceiling' : 'Conservative +10%'));
 
-    // 5 Executive ABP KPIs
+    // 4. 5 Executive ABP KPIs
     const kpiEl = document.getElementById('abpKpiGrid');
     if (kpiEl) {
       const utilPct = res.abpTotals.fund > 0 ? (res.abpTotals.fmc / res.abpTotals.fund) * 100 : 0;
@@ -826,12 +980,12 @@
         <div class="pl-kpi-card pl-accent-green">
           <div class="pl-kpi-top"><span>Predicted CAP Fund (${esc(horizonLbl)})</span><i class="fa-solid fa-sack-dollar"></i></div>
           <div class="pl-kpi-val" style="color:#059669;">${fmtCur(res.abpTotals.fund)}</div>
-          <div class="pl-kpi-sub">${fmtNum(res.abpTotals.hrs)} Run Hrs • ${res.activePlans.length} active unit(s) • <strong>${res.overallFundMatchPct.toFixed(1)}%</strong> formula match</div>
+          <div class="pl-kpi-sub">${fmtNum(res.abpTotals.hrs)} Run Hrs • ${res.activePlans.length} active unit(s) • <strong>${res.overallFundMatchPct.toFixed(1)}%</strong> match</div>
         </div>
         <div class="pl-kpi-card pl-accent-blue">
           <div class="pl-kpi-top"><span>Predicted CAP Spend (FMC)</span><i class="fa-solid fa-bolt"></i></div>
           <div class="pl-kpi-val" style="color:var(--brand-blue);">${fmtCur(res.abpTotals.fmc)}</div>
-          <div class="pl-kpi-sub">${utilPct.toFixed(1)}% util. • <strong>${esc(modeTag)}</strong> (${res.procSummary.lifeDriverCount} Exact-HMR parts)</div>
+          <div class="pl-kpi-sub">${utilPct.toFixed(1)}% util. • <strong>${esc(modeTag)}</strong> (${res.procSummary.lifeDriverCount} Exact-HMR)</div>
         </div>
         <div class="pl-kpi-card pl-accent-amber">
           <div class="pl-kpi-top"><span>Predicted Non-Cap &amp; GET</span><i class="fa-solid fa-wrench"></i></div>
@@ -841,21 +995,25 @@
         <div class="pl-kpi-card ${isSurplus ? 'pl-accent-green' : 'pl-accent-red'}">
           <div class="pl-kpi-top"><span>Projected Net CAP Balance</span><i class="fa-solid fa-scale-unbalanced"></i></div>
           <div class="pl-kpi-val" style="color:${isSurplus ? '#059669' : '#dc2626'};">${fmtCur(res.abpTotals.net)}</div>
-          <div class="pl-kpi-sub">${isSurplus ? 'Projected CAP Surplus' : 'Projected CAP Overrun Buffer Needed'}</div>
+          <div class="pl-kpi-sub">${isSurplus ? 'Projected CAP Surplus' : 'Projected CAP Overrun Buffer'}</div>
         </div>
-        <div class="pl-kpi-card pl-accent-red">
-          <div class="pl-kpi-top"><span>ABP Parts &amp; VMI Plan</span><i class="fa-solid fa-boxes-packing"></i></div>
+        <div class="pl-kpi-card pl-accent-red" id="abpKpiJumpProc" style="cursor:pointer;" title="Jump to Materials & VMI Procurement Plan below">
+          <div class="pl-kpi-top"><span>Procurement &amp; VMI Action</span><i class="fa-solid fa-boxes-packing"></i></div>
           <div class="pl-kpi-val">${fmtNum(res.procSummary.allOrderNowCount)} ORDER NOW</div>
-          <div class="pl-kpi-sub">${fmtNum(res.procSummary.allProcCount)} Parts (BOM ${fmtCur(res.bomTotals.total)}) • Net Order: <strong>${fmtCur(res.procSummary.allNetOrderCost)}</strong></div>
+          <div class="pl-kpi-sub">${fmtNum(res.procSummary.allProcCount)} Parts • Net Order: <strong>${fmtCur(res.procSummary.allNetOrderCost)}</strong> ↓</div>
         </div>
       `;
+      document.getElementById('abpKpiJumpProc')?.addEventListener('click', () => {
+        document.getElementById('abpProcurementSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
     }
 
-    if (abpState.subTab === 'abp') {
-      renderAbpChartsAndSchedule(res, horizonLbl);
-    } else if (abpState.subTab === 'procurement') {
-      renderAbpProcurementTab(res);
-    } else if (abpState.subTab === 'backtest') {
+    // 5. Render ALL linked sections directly on one cohesive page (Zero tab switching!)
+    renderAbpChartsAndSchedule(res, horizonLbl);
+    renderAbpProcurementSection(res);
+
+    // Keep Validation modal fresh if currently open
+    if (document.getElementById('abpValidationModal')?.classList.contains('open')) {
       renderAbpBacktestTab(res);
     }
   }
@@ -924,77 +1082,134 @@
       });
     }
 
-    // CHART 2: Previous Slabs Trend + Engine Match -> Next Upcoming Slab Forecast
+    // CHART 2: Toggle between Slab Trend -> Next Slab AND Fleet-Wise Consumption Split
     const slCanvas = document.getElementById('chartAbpSlabTrend');
+    const rTitle = document.getElementById('abpRightChartTitle');
+    const rSub = document.getElementById('abpRightChartSub');
     if (slCanvas && window.Chart) {
       if (abpState.charts.slabTrend) abpState.charts.slabTrend.destroy();
-      const dominantNext = res.activePlans.length
-        ? Object.entries(res.activePlans.reduce((a, p) => { a[p.nextSlab] = (a[p.nextSlab] || 0) + 1; return a; }, {}))
-          .sort((a, b) => b[1] - a[1])[0][0]
-        : 'NEXT SLAB';
-      const nextSlabLbl = `${dominantNext} (Plan)`;
 
-      const sBadge = document.getElementById('abpSlabForecastBadge');
-      if (sBadge) sBadge.textContent = `${horizonLbl}: ${dominantNext}`;
-
-      const labels = [...res.slabHistory.map(r => r.key), nextSlabLbl];
-      const capBars = [...res.slabHistory.map(r => Math.round(r.actFmc)), Math.round(res.abpTotals.fmc)];
-      const nonBars = [...res.slabHistory.map(r => Math.round(r.actNonCap)), Math.round(res.abpTotals.nonCap)];
-      const getBars = [...res.slabHistory.map(r => Math.round(r.actGet)), Math.round(res.abpTotals.get)];
-      const fundLine = [...res.slabHistory.map(r => Math.round(r.actFund)), Math.round(res.abpTotals.fund)];
-      const matchTotalLine = [...res.slabHistory.map(r => Math.round(r.predTotal)), Math.round(res.abpTotals.total)];
-
-      abpState.charts.slabTrend = new Chart(slCanvas.getContext('2d'), {
-        type: 'bar',
-        data: {
-          labels,
-          datasets: [
-            {
-              label: 'CAP (FMC)',
-              data: capBars,
-              backgroundColor: capBars.map((_, i) => i === capBars.length - 1 ? 'rgba(16, 185, 129, 0.90)' : 'rgba(29, 111, 242, 0.86)'),
-              borderRadius: 4,
-              stack: 'spend'
-            },
-            { label: 'NON-CAP', data: nonBars, backgroundColor: 'rgba(245, 158, 11, 0.86)', borderRadius: 4, stack: 'spend' },
-            { label: 'GET', data: getBars, backgroundColor: 'rgba(239, 68, 68, 0.82)', borderRadius: 4, stack: 'spend' },
-            {
-              label: 'Allocated / Projected CAP Fund',
-              data: fundLine,
-              type: 'line',
-              borderColor: '#059669',
-              borderDash: [5, 4],
-              borderWidth: 2.2,
-              pointRadius: 3.5,
-              fill: false
-            },
-            {
-              label: 'Engine Calibrated Total',
-              data: matchTotalLine,
-              type: 'line',
-              borderColor: '#8b5cf6',
-              borderWidth: 2,
-              pointRadius: 3,
-              fill: false
-            }
-          ]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10, weight: 600 } } },
-            tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${fmtCur(ctx.raw)}` } }
+      if (abpState.rightChartMode === 'fleet') {
+        if (rTitle) rTitle.innerHTML = `<i class="fa-solid fa-truck-moving" style="color:#10b981;"></i> Fleet-Wise ABP Consumption Plan (CAP Fund vs Spend)`;
+        if (rSub) rSub.textContent = `Compare Allocated CAP Fund vs. Predicted FMC, Non-Cap & GET by equipment fleet (${horizonLbl})`;
+        const fl = res.fleetSummary;
+        abpState.charts.slabTrend = new Chart(slCanvas.getContext('2d'), {
+          type: 'bar',
+          data: {
+            labels: fl.map(f => f.equipment),
+            datasets: [
+              { label: 'Pred. CAP Fund', data: fl.map(f => Math.round(f.fund)), backgroundColor: 'rgba(16, 185, 129, 0.85)', borderRadius: 4 },
+              { label: 'Pred. FMC Spend', data: fl.map(f => Math.round(f.fmc)), backgroundColor: 'rgba(29, 111, 242, 0.88)', borderRadius: 4 },
+              { label: 'Non-Cap + GET', data: fl.map(f => Math.round(f.nonCap + f.get)), backgroundColor: 'rgba(245, 158, 11, 0.85)', borderRadius: 4 }
+            ]
           },
-          scales: {
-            x: { stacked: true, grid: { display: false }, ticks: { font: { size: 10, weight: 700 } } },
-            y: { stacked: true, beginAtZero: true, grid: { color: gridColor() }, ticks: { callback: v => fmtCur(v), font: { size: 10 } } }
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10, weight: 600 } } },
+              tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${fmtCur(ctx.raw)}` } }
+            },
+            scales: {
+              x: { grid: { display: false }, ticks: { font: { size: 10, weight: 700 } } },
+              y: { beginAtZero: true, grid: { color: gridColor() }, ticks: { callback: v => fmtCur(v), font: { size: 10 } } }
+            }
           }
-        }
+        });
+      } else {
+        if (rTitle) rTitle.innerHTML = `<i class="fa-solid fa-layer-group" style="color:#10b981;"></i> Slab-Wise Trend → Upcoming Slab Plan`;
+        if (rSub) rSub.textContent = `Historical CAP / NON-CAP / GET slab actuals extended into ${horizonLbl}`;
+        const dominantNext = res.activePlans.length
+          ? Object.entries(res.activePlans.reduce((a, p) => { a[p.nextSlab] = (a[p.nextSlab] || 0) + 1; return a; }, {}))
+            .sort((a, b) => b[1] - a[1])[0][0]
+          : 'NEXT SLAB';
+        const nextSlabLbl = `${dominantNext} (Plan)`;
+
+        const labels = [...res.slabHistory.map(r => r.key), nextSlabLbl];
+        const capBars = [...res.slabHistory.map(r => Math.round(r.actFmc)), Math.round(res.abpTotals.fmc)];
+        const nonBars = [...res.slabHistory.map(r => Math.round(r.actNonCap)), Math.round(res.abpTotals.nonCap)];
+        const getBars = [...res.slabHistory.map(r => Math.round(r.actGet)), Math.round(res.abpTotals.get)];
+        const fundLine = [...res.slabHistory.map(r => Math.round(r.actFund)), Math.round(res.abpTotals.fund)];
+
+        abpState.charts.slabTrend = new Chart(slCanvas.getContext('2d'), {
+          type: 'bar',
+          data: {
+            labels,
+            datasets: [
+              {
+                label: 'CAP (FMC)',
+                data: capBars,
+                backgroundColor: capBars.map((_, i) => i === capBars.length - 1 ? 'rgba(16, 185, 129, 0.90)' : 'rgba(29, 111, 242, 0.86)'),
+                borderRadius: 4,
+                stack: 'spend'
+              },
+              { label: 'NON-CAP', data: nonBars, backgroundColor: 'rgba(245, 158, 11, 0.86)', borderRadius: 4, stack: 'spend' },
+              { label: 'GET', data: getBars, backgroundColor: 'rgba(239, 68, 68, 0.82)', borderRadius: 4, stack: 'spend' },
+              {
+                label: 'Allocated / Projected CAP Fund',
+                data: fundLine,
+                type: 'line',
+                borderColor: '#059669',
+                borderDash: [5, 4],
+                borderWidth: 2.2,
+                pointRadius: 3.5,
+                fill: false
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10, weight: 600 } } },
+              tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${fmtCur(ctx.raw)}` } }
+            },
+            scales: {
+              x: { stacked: true, grid: { display: false }, ticks: { font: { size: 10, weight: 700 } } },
+              y: { stacked: true, beginAtZero: true, grid: { color: gridColor() }, ticks: { callback: v => fmtCur(v), font: { size: 10 } } }
+            }
+          }
+        });
+      }
+    }
+
+    // INTERACTIVE FLEET-WISE SUMMARY CARDS
+    const fcGrid = document.getElementById('abpFleetCardsGrid');
+    if (fcGrid) {
+      if (res.fleetSummary.length <= 1 && abpState.fleet !== 'ALL') {
+        fcGrid.innerHTML = res.fleetSummary.map(f => `
+          <button type="button" class="abp-fleet-card active" data-abp-fcard="${esc(f.equipment)}" title="Click to show all fleets">
+            <div class="abp-fc-top"><span class="abp-fc-name">${esc(f.equipment)} (Active Filter)</span><span class="abp-fc-units">${f.activeUnits} unit${f.activeUnits === 1 ? '' : 's'} • Reset ×</span></div>
+            <div class="abp-fc-metrics">
+              <span class="abp-fc-fmc">FMC ${fmtCur(f.fmc)}</span>
+              <span class="abp-fc-net" style="color:${f.net >= 0 ? '#059669' : '#dc2626'};">Net ${fmtCur(f.net)}</span>
+            </div>
+            <div class="abp-fc-sub"><span>Fund: ${fmtCur(f.fund)} • ${fmtNum(f.hrs)}h</span><span style="color:#dc2626;font-weight:700;">${f.orderNowCount} ORDER NOW</span></div>
+          </button>
+        `).join('');
+      } else {
+        fcGrid.innerHTML = res.fleetSummary.map(f => `
+          <button type="button" class="abp-fleet-card ${abpState.fleet === f.equipment ? 'active' : ''}" data-abp-fcard="${esc(f.equipment)}" title="Click to filter entire ABP & Procurement Plan to ${esc(f.equipment)}">
+            <div class="abp-fc-top"><span class="abp-fc-name">${esc(f.equipment)}</span><span class="abp-fc-units">${f.activeUnits} unit${f.activeUnits === 1 ? '' : 's'}</span></div>
+            <div class="abp-fc-metrics">
+              <span class="abp-fc-fmc">${fmtCur(f.fmc)}</span>
+              <span class="abp-fc-net" style="color:${f.net >= 0 ? '#059669' : '#dc2626'};">${f.net >= 0 ? '+' : ''}${fmtCur(f.net)}</span>
+            </div>
+            <div class="abp-fc-sub"><span>Fund ${fmtCur(f.fund)}</span><span style="color:${f.orderNowCount > 0 ? '#dc2626' : '#059669'};font-weight:700;">${f.orderNowCount} order</span></div>
+          </button>
+        `).join('');
+      }
+      fcGrid.querySelectorAll('.abp-fleet-card').forEach(card => {
+        card.addEventListener('click', () => {
+          const eq = card.getAttribute('data-abp-fcard');
+          abpState.fleet = abpState.fleet === eq ? 'ALL' : eq;
+          abpState.mc = 'ALL';
+          render();
+        });
       });
     }
 
-    // TABLE: Machine-Wise Next-Year ABP & Slab Progression Schedule
+    // TABLE: Machine-Wise Next-Year ABP & Slab Progression Schedule (Click to open Pop-Up!)
     const tbody = document.getElementById('tbodyAbpMachinePlan');
     const tfoot = document.getElementById('tfootAbpMachinePlan');
     if (tbody) {
@@ -1007,7 +1222,7 @@
         const isSel = abpState.mc === p.u.mc ? 'row-selected' : '';
 
         return `
-          <tr class="${p.isRetired ? 'pl-row-retired' : 'clickable'} ${isSel}" data-abp-mc="${esc(p.u.mc)}" title="${p.isRetired ? 'Retired Jul 2017' : 'Click to focus ABP & Procurement plan on ' + p.u.mc}">
+          <tr class="${p.isRetired ? 'pl-row-retired' : 'clickable'} ${isSel}" data-abp-mc="${esc(p.u.mc)}" title="${p.isRetired ? 'Retired Jul 2017' : 'Click to inspect ' + p.u.mc + ' slab plan & spare parts pop-up'}">
             <td>
               <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
                 <strong>${esc(p.u.mc)}</strong>
@@ -1030,6 +1245,9 @@
             <td class="num" style="white-space:nowrap;"><strong style="color:var(--brand-blue);">${fmtCur(p.projFmc)}</strong></td>
             <td class="num" style="white-space:nowrap;" title="Non-Cap: ${fmtCur(p.projNonCap)} | GET: ${fmtCur(p.projGet)}">${fmtCur(p.projNonCap + p.projGet)}</td>
             <td class="num" style="white-space:nowrap;"><span class="badge ${netCls}">${fmtCur(p.projNet)}</span></td>
+            <td style="text-align:right;">
+              ${p.isRetired ? '<span style="font-size:10px;color:var(--text-muted);">Retired</span>' : `<button type="button" class="abp-inspect-btn" data-inspect-mc="${esc(p.u.mc)}"><i class="fa-solid fa-up-right-from-square"></i> Inspect</button>`}
+            </td>
           </tr>
         `;
       }).join('');
@@ -1037,8 +1255,7 @@
       tbody.querySelectorAll('tr.clickable[data-abp-mc]').forEach(tr => {
         tr.addEventListener('click', () => {
           const mc = tr.getAttribute('data-abp-mc');
-          abpState.mc = abpState.mc === mc ? 'ALL' : mc;
-          render();
+          if (mc) openMachineModal(mc);
         });
       });
     }
@@ -1054,51 +1271,43 @@
           <td class="num"><strong style="color:var(--brand-blue);">${fmtCur(res.abpTotals.fmc)}</strong></td>
           <td class="num"><strong>${fmtCur(res.abpTotals.nonCap + res.abpTotals.get)}</strong></td>
           <td class="num"><span class="badge ${totNetCls}">${fmtCur(res.abpTotals.net)}</span></td>
+          <td></td>
         </tr>
       `;
     }
   }
 
-  function renderAbpProcurementTab(res) {
-    const cntBadge = document.getElementById('abpProcCountBadge');
-    if (cntBadge) cntBadge.textContent = `${fmtNum(res.procRows.length)} Planned Parts`;
+  function renderAbpProcurementSection(res) {
+    // Update quick action pills with live counts
+    const pills = document.querySelectorAll('#abpActionPills .abp-act-pill');
+    const lblMap = { ALL: 'All Parts', 'ORDER NOW': 'ORDER NOW', 'VERIFY STOCK': 'VERIFY STOCK', 'PLAN REORDER': 'PLAN REORDER', 'IN STOCK': 'IN STOCK' };
+    pills.forEach(btn => {
+      const k = btn.getAttribute('data-abpact');
+      btn.classList.toggle('active', abpState.procAction === k);
+      const cnt = res.actionCounts?.[k] ?? 0;
+      btn.textContent = `${lblMap[k] || k} (${fmtNum(cnt)})`;
+    });
 
-    const kpiStrip = document.getElementById('abpProcKpis');
-    if (kpiStrip) {
+    const microStrip = document.getElementById('abpProcMicroStrip');
+    if (microStrip) {
       const shownOrderCost = res.procRows.reduce((s, r) => s + r.estOrderCost, 0);
       const shownPlannedVal = res.procRows.reduce((s, r) => s + r.totalPlannedVal, 0);
       const shownOrderNow = res.procRows.filter(r => r.action === 'ORDER NOW').length;
-      const shownLifeCnt = res.procRows.filter(r => r.drivers.has('HMR Life Cycle')).length;
-      kpiStrip.innerHTML = `
-        <div class="pl-kpi-card pl-accent-blue">
-          <div class="pl-kpi-top"><span>Total Predicted BOM Value</span><i class="fa-solid fa-boxes-stacked"></i></div>
-          <div class="pl-kpi-val">${fmtCur(shownPlannedVal)}</div>
-          <div class="pl-kpi-sub">${fmtNum(res.procRows.length)} Parts • <strong>${fmtNum(shownLifeCnt)}</strong> driven by Exact HMR Life</div>
-        </div>
-        <div class="pl-kpi-card pl-accent-red">
-          <div class="pl-kpi-top"><span>ORDER NOW (VMI Deficit)</span><i class="fa-solid fa-triangle-exclamation"></i></div>
-          <div class="pl-kpi-val" style="color:#dc2626;">${fmtNum(shownOrderNow)} Parts</div>
-          <div class="pl-kpi-sub">VMI stock below projected ABP qty</div>
-        </div>
-        <div class="pl-kpi-card pl-accent-amber">
-          <div class="pl-kpi-top"><span>SAP UMC Coverage</span><i class="fa-solid fa-barcode"></i></div>
-          <div class="pl-kpi-val">${fmtNum(res.procRows.filter(r => r.umcNo).length)} / ${fmtNum(res.procRows.length)}</div>
-          <div class="pl-kpi-sub">Mapped to Tata Steel SAP UMC NO.</div>
-        </div>
-        <div class="pl-kpi-card pl-accent-green">
-          <div class="pl-kpi-top"><span>Net Procurement Budget Needed</span><i class="fa-solid fa-cart-shopping"></i></div>
-          <div class="pl-kpi-val" style="color:#059669;">${fmtCur(shownOrderCost)}</div>
-          <div class="pl-kpi-sub">Net order qty after deducting VMI stock</div>
-        </div>
+      const shownSap = res.procRows.filter(r => r.umcNo).length;
+      microStrip.innerHTML = `
+        <span class="abp-micro-pill">BOM: <strong>${fmtCur(shownPlannedVal)}</strong> (${fmtNum(res.procRows.length)} Parts)</span>
+        <span class="abp-micro-pill danger">ORDER NOW: <strong>${fmtNum(shownOrderNow)}</strong></span>
+        <span class="abp-micro-pill">SAP UMC: <strong>${fmtNum(shownSap)}/${fmtNum(res.procRows.length)}</strong></span>
+        <span class="abp-micro-pill success">Net Order: <strong>${fmtCur(shownOrderCost)}</strong></span>
       `;
     }
 
     const tbody = document.getElementById('tbodyAbpProcurement');
     if (tbody) {
       if (!res.procRows.length) {
-        tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;padding:24px;color:var(--text-muted);">No planned materials match the selected filters.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:24px;color:var(--text-muted);">No planned materials match the selected filters.</td></tr>`;
       } else {
-        tbody.innerHTML = res.procRows.slice(0, 180).map(r => {
+        tbody.innerHTML = res.procRows.slice(0, 200).map(r => {
           const actCls = r.action === 'ORDER NOW' ? 'pl-act-order'
             : (r.action === 'VERIFY STOCK' ? 'pl-act-verify'
               : (r.action === 'PLAN REORDER' ? 'badge-blue' : 'badge-green'));
@@ -1113,11 +1322,11 @@
             : '<span style="color:var(--text-muted);">—</span>';
 
           return `
-            <tr class="clickable" data-abp-openmat="${esc(r.material)}" title="Click to inspect ${esc(r.material)} machine-wise life in Part Life tab">
+            <tr class="clickable" data-abp-openmat="${esc(r.material)}" title="Click to inspect ${esc(r.material)} lifecycle, machine demand & VMI pop-up">
               <td>
                 <div style="display:flex;align-items:center;gap:4px;">
                   <strong style="color:var(--brand-blue);font-size:11.5px;">${esc(r.material)}</strong>
-                  <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:9px;color:var(--brand-blue);opacity:0.75;"></i>
+                  <i class="fa-solid fa-circle-info" style="font-size:9.5px;color:var(--brand-blue);opacity:0.7;"></i>
                 </div>
                 ${r.umcNo ? `<div style="font-size:9.5px;color:#059669;font-weight:700;">UMC: ${esc(r.umcNo)}</div>` : ''}
                 <div style="max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:var(--text-secondary);" title="${esc(r.description)}">${esc(r.description)}</div>
@@ -1128,14 +1337,16 @@
               </td>
               <td>
                 <span class="badge ${drvCls}" style="font-size:8.5px;padding:0 5px;">${esc(r.primaryDriver)}</span>
-                <div style="font-size:9.5px;color:var(--text-muted);margin-top:2px;">${esc(r.basis)} • ${esc(r.slabsTxt)}</div>
+                <div style="font-size:9.5px;color:var(--text-muted);margin-top:2px;">${esc(r.unitsCount)} unit${r.unitsCount === 1 ? '' : 's'} • ${esc(r.slabsTxt)}</div>
               </td>
               <td class="num" style="white-space:nowrap;">${lifeTxt}</td>
               <td class="num"><strong>${fmtNum(r.plannedQty)}</strong></td>
               <td class="num" style="white-space:nowrap;"><strong>${fmtCur(r.totalPlannedVal)}</strong></td>
               <td class="num">${vmiTxt}</td>
-              <td class="num"><strong style="color:${r.netOrder > 0 ? '#dc2626' : '#059669'};">${fmtNum(r.netOrder)}</strong></td>
-              <td class="num" style="white-space:nowrap;"><strong>${fmtCur(r.estOrderCost)}</strong></td>
+              <td class="num" style="white-space:nowrap;">
+                <strong style="color:${r.netOrder > 0 ? '#dc2626' : '#059669'};">${fmtNum(r.netOrder)}</strong>
+                <div style="font-size:9.5px;color:var(--text-secondary);">${fmtCur(r.estOrderCost)}</div>
+              </td>
               <td><span class="badge ${actCls}" style="font-size:9.5px;">${esc(r.action)}</span></td>
             </tr>
           `;
@@ -1144,12 +1355,495 @@
         tbody.querySelectorAll('tr[data-abp-openmat]').forEach(tr => {
           tr.addEventListener('click', () => {
             const mat = tr.getAttribute('data-abp-openmat');
-            if (mat && window.KIM_PART_LIFE) {
-              window.KIM_PART_LIFE.openMaterial(mat, 'forecast');
-            }
+            if (mat) openMaterialModal(mat);
           });
         });
       }
+    }
+  }
+
+  // ==========================================================================
+  // POP-UP 1: MACHINE-SPECIFIC ABP & MATERIALS BREAKDOWN
+  // ==========================================================================
+  function computeSingleMachineRes(mc) {
+    const snap = { fleet: abpState.fleet, cohort: abpState.cohort, mc: abpState.mc, procSpendCat: abpState.procSpendCat, procSubCat: abpState.procSubCat, procDriver: abpState.procDriver, procAction: abpState.procAction, procSearch: abpState.procSearch };
+    try {
+      abpState.fleet = 'ALL';
+      abpState.cohort = 'ALL';
+      abpState.mc = mc;
+      abpState.procSpendCat = 'ALL';
+      abpState.procSubCat = 'ALL';
+      abpState.procDriver = 'ALL';
+      abpState.procAction = 'ALL';
+      abpState.procSearch = '';
+      return computeAbpEngine();
+    } finally {
+      Object.assign(abpState, snap);
+    }
+  }
+
+  function openMachineModal(mc) {
+    abpState.activeModalMc = mc;
+    const mRes = computeSingleMachineRes(mc);
+    const plan = mRes.machinePlans.find(p => p.u.mc === mc);
+    if (!plan) return;
+
+    const titleEl = document.getElementById('abpMcModalTitle');
+    if (titleEl) titleEl.textContent = `${plan.u.mc} (${plan.u.cust_no}) — ${plan.u.equipment} • ${plan.u.model} (${plan.u.fleet_cohort})`;
+
+    const bodyEl = document.getElementById('abpMcModalBody');
+    if (bodyEl) {
+      const segBadges = plan.segments.map(s => `<span class="badge badge-blue">${esc(s.slab)}: ${fmtNum(s.hrs)} Hrs (Fund ${fmtCur(s.fund)})</span>`).join(' ');
+      const parts = mRes.allBomItems || [];
+      const orderNowCnt = parts.filter(r => r.action === 'ORDER NOW').length;
+      bodyEl.innerHTML = `
+        <div class="abp-modal-kpi-strip">
+          <div class="abp-modal-kpi">
+            <div class="abp-modal-kpi-lbl">Slab Progression</div>
+            <div class="abp-modal-kpi-val" style="font-size:15px;">${esc(plan.curSlab)} → ${esc(plan.nextSlab)}</div>
+            <div class="abp-modal-kpi-sub">${fmtNum(plan.hrsToNext)} hrs left (~${fmtNum(plan.daysToNext)} days)</div>
+          </div>
+          <div class="abp-modal-kpi">
+            <div class="abp-modal-kpi-lbl">Predicted CAP Fund</div>
+            <div class="abp-modal-kpi-val" style="color:#059669;">${fmtCur(mRes.abpTotals.fund)}</div>
+            <div class="abp-modal-kpi-sub">${fmtNum(plan.projHrs)} ABP Hrs • Parity ${plan.effParity.toFixed(2)}×</div>
+          </div>
+          <div class="abp-modal-kpi">
+            <div class="abp-modal-kpi-lbl">Predicted FMC Spend</div>
+            <div class="abp-modal-kpi-val" style="color:var(--brand-blue);">${fmtCur(mRes.abpTotals.fmc)}</div>
+            <div class="abp-modal-kpi-sub">Non-Cap ${fmtCur(mRes.abpTotals.nonCap)} • GET ${fmtCur(mRes.abpTotals.get)}</div>
+          </div>
+          <div class="abp-modal-kpi">
+            <div class="abp-modal-kpi-lbl">Projected Net CAP</div>
+            <div class="abp-modal-kpi-val" style="color:${mRes.abpTotals.net >= 0 ? '#059669' : '#dc2626'};">${fmtCur(mRes.abpTotals.net)}</div>
+            <div class="abp-modal-kpi-sub">${fmtNum(parts.length)} Parts • ${orderNowCnt} ORDER NOW</div>
+          </div>
+        </div>
+        <div style="margin-bottom:12px; display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          <span style="font-size:11px; font-weight:700; color:var(--text-muted);">Slab Split:</span> ${segBadges}
+        </div>
+        <div style="font-size:12.5px; font-weight:800; margin-bottom:6px; color:var(--text-primary);">
+          Planned Spares &amp; Materials for ${esc(mc)} (${parts.length} Items • Net Order: ${fmtCur(mRes.procSummary.allNetOrderCost)})
+        </div>
+        <div class="table-box" style="max-height:340px; overflow:auto;">
+          <table class="clean-table pl-compact-table">
+            <thead>
+              <tr>
+                <th>Part No. / SAP UMC</th>
+                <th>Type</th>
+                <th>Driver</th>
+                <th class="num">Exact HMR</th>
+                <th class="num">Qty</th>
+                <th class="num">ABP Spend</th>
+                <th class="num">VMI</th>
+                <th class="num">Net Order</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${parts.slice(0, 100).map(r => {
+                const actCls = r.action === 'ORDER NOW' ? 'pl-act-order' : (r.action === 'VERIFY STOCK' ? 'pl-act-verify' : 'badge-green');
+                return `
+                  <tr>
+                    <td>
+                      <strong style="color:var(--brand-blue);">${esc(r.material)}</strong>
+                      ${r.umcNo ? `<span style="font-size:9.5px;color:#059669;font-weight:700;margin-left:5px;">UMC: ${esc(r.umcNo)}</span>` : ''}
+                      <div style="font-size:10px;color:var(--text-secondary);max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(r.description)}</div>
+                    </td>
+                    <td><span class="badge badge-neutral" style="font-size:9px;">${r.spendCat === 'Cap Consumption' ? 'CAP' : (r.spendCat === 'GET' ? 'GET' : 'NON-CAP')}</span></td>
+                    <td><span style="font-size:10px;font-weight:600;">${esc(r.primaryDriver)}</span></td>
+                    <td class="num">${r.avgHmr > 0 ? `${fmtNum(Math.round(r.avgHmr))}h` : '—'}</td>
+                    <td class="num"><strong>${fmtNum(r.plannedQty)}</strong></td>
+                    <td class="num"><strong>${fmtCur(r.totalPlannedVal)}</strong></td>
+                    <td class="num">${r.vmiAvail === null ? '—' : fmtNum(r.vmiAvail)}</td>
+                    <td class="num"><strong style="color:${r.netOrder > 0 ? '#dc2626' : '#059669'};">${fmtNum(r.netOrder)}</strong> (${fmtCur(r.estOrderCost)})</td>
+                    <td><span class="badge ${actCls}" style="font-size:9px;">${esc(r.action)}</span></td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+    openAbpModal('abpMachineModal');
+  }
+
+  // ==========================================================================
+  // POP-UP 2: MATERIAL LIFECYCLE, VMI & MACHINE DEMAND
+  // ==========================================================================
+  function openMaterialModal(matCode) {
+    const res = abpState.lastRes;
+    const item = res?.allBomItems?.find(r => r.material === matCode) || res?.procRows?.find(r => r.material === matCode);
+    if (!item) return;
+    abpState.activeModalMat = matCode;
+
+    const ml = (getData().materialLife || []).find(m => m.material === matCode);
+    const titleEl = document.getElementById('abpMatModalTitle');
+    if (titleEl) titleEl.textContent = `${item.material}${item.umcNo ? ` (SAP UMC: ${item.umcNo})` : ''} — ${item.description}`;
+
+    const bodyEl = document.getElementById('abpMatModalBody');
+    if (bodyEl) {
+      const actCls = item.action === 'ORDER NOW' ? 'pl-act-order' : (item.action === 'VERIFY STOCK' ? 'pl-act-verify' : 'badge-green');
+      const mcRows = (ml?.machines || []).filter(m => item.targetUnitsList.includes(m.mc) || true).slice(0, 12);
+      bodyEl.innerHTML = `
+        <div class="abp-modal-kpi-strip">
+          <div class="abp-modal-kpi">
+            <div class="abp-modal-kpi-lbl">ABP Planned Qty &amp; Spend</div>
+            <div class="abp-modal-kpi-val" style="color:var(--brand-blue);">${fmtNum(item.plannedQty)} Qty • ${fmtCur(item.totalPlannedVal)}</div>
+            <div class="abp-modal-kpi-sub">Unit Rate: ${fmtCur(item.unitRate)} • ${esc(item.primaryDriver)}</div>
+          </div>
+          <div class="abp-modal-kpi">
+            <div class="abp-modal-kpi-lbl">VMI Stock &amp; Net Order</div>
+            <div class="abp-modal-kpi-val" style="color:${item.netOrder > 0 ? '#dc2626' : '#059669'};">${item.vmiAvail === null ? 'Unmapped' : fmtNum(item.vmiAvail)} Avail → Order ${fmtNum(item.netOrder)}</div>
+            <div class="abp-modal-kpi-sub">Est. Order Cost: ${fmtCur(item.estOrderCost)} • <span class="badge ${actCls}" style="font-size:9px;">${esc(item.action)}</span></div>
+          </div>
+          <div class="abp-modal-kpi">
+            <div class="abp-modal-kpi-lbl">Exact HMR Life Benchmark</div>
+            <div class="abp-modal-kpi-val" style="color:#059669;">${item.avgHmr > 0 ? `${fmtNum(Math.round(item.avgHmr))} hrs` : 'Single Event'}</div>
+            <div class="abp-modal-kpi-sub">${item.highHmr > 0 ? `Benchmark High: ${fmtNum(Math.round(item.highHmr))}h • ~${fmtNum(Math.round(item.avgDays))} days` : 'Insufficient repeat intervals'}</div>
+          </div>
+        </div>
+        <div style="margin-bottom:10px; font-size:12px;">
+          <strong>Required by ${item.unitsCount} Machine(s) in this ABP:</strong>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:5px;">
+            ${item.targetUnitsList.map(mc => `<span class="badge badge-blue">${esc(mc)}</span>`).join('')}
+          </div>
+        </div>
+        <div style="font-size:11.5px; color:var(--text-secondary); margin-bottom:10px;">
+          <strong>Category:</strong> ${esc(item.spendCat)} (${esc(item.subCat)}) &nbsp;|&nbsp;
+          <strong>Target Slabs:</strong> ${esc(item.slabsTxt || '—')} &nbsp;|&nbsp;
+          <strong>Forecast Basis:</strong> ${esc(item.basis)}
+        </div>
+        ${mcRows.length ? `
+          <div style="font-size:12px; font-weight:800; margin-bottom:6px;">Historical Machine-Wise Lifecycle Performance</div>
+          <div class="table-box" style="max-height:220px; overflow:auto;">
+            <table class="clean-table pl-compact-table">
+              <thead>
+                <tr><th>Machine</th><th>Equipment</th><th class="num">Avg Life (HMR)</th><th class="num">Avg Days</th><th class="num">Events</th><th>Status</th></tr>
+              </thead>
+              <tbody>
+                ${mcRows.map(m => `
+                  <tr>
+                    <td><strong>${esc(m.mc)}</strong></td>
+                    <td>${esc(m.equipment)}</td>
+                    <td class="num">${m.avg_life_hmr ? `${fmtNum(Math.round(m.avg_life_hmr))}h` : '—'}</td>
+                    <td class="num">${m.avg_life_days ? `${fmtNum(Math.round(m.avg_life_days))}d` : '—'}</td>
+                    <td class="num">${fmtNum(m.events_count || 0)}</td>
+                    <td><span class="badge ${m.status === 'overdue' ? 'badge-red' : 'badge-green'}" style="font-size:9px;">${esc(m.status || 'ok')}</span></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : ''}
+      `;
+    }
+    openAbpModal('abpMaterialModal');
+  }
+
+  // ==========================================================================
+  // POP-UP 5: AI REALISTIC ABP PLAN GENERATOR (LIVE GEMINI + LOCAL FALLBACK)
+  // ==========================================================================
+  function openAiGenModal() {
+    const res = abpState.lastRes || computeAbpEngine();
+    const strip = document.getElementById('abpAiScopeStrip');
+    if (strip) {
+      const scopeName = abpState.mc !== 'ALL' ? `Machine ${abpState.mc}` : (abpState.fleet !== 'ALL' ? `${abpState.fleet} Fleet` : 'Full KIM Fleet');
+      strip.innerHTML = `
+        <span class="abp-micro-pill">Scope: <strong>${esc(scopeName)} (${res.activePlans.length} Units)</strong></span>
+        <span class="abp-micro-pill">Horizon: <strong>${esc(getHorizonLabel())}</strong></span>
+        <span class="abp-micro-pill success">CAP Fund: <strong>${fmtCur(res.abpTotals.fund)}</strong></span>
+        <span class="abp-micro-pill">BOM FMC: <strong>${fmtCur(res.abpTotals.fmc)}</strong></span>
+        <span class="abp-micro-pill danger">ORDER NOW: <strong>${fmtNum(res.procSummary.allOrderNowCount)} Parts (${fmtCur(res.procSummary.allNetOrderCost)})</strong></span>
+      `;
+    }
+    openAbpModal('abpAiGenModal');
+  }
+
+  function buildLocalRealisticPlan(res, stance, customGoal) {
+    const scopeName = abpState.mc !== 'ALL' ? `Machine ${abpState.mc}` : (abpState.fleet !== 'ALL' ? `${abpState.fleet} Fleet` : 'Full KIM Fleet (20 Active Units)');
+    const utilPct = res.abpTotals.fund > 0 ? ((res.abpTotals.fmc / res.abpTotals.fund) * 100).toFixed(1) : '0.0';
+    const soonest = [...res.activePlans].sort((a, b) => (a.daysToNext || 9999) - (b.daysToNext || 9999)).slice(0, 6);
+    const urgentOrders = (res.allBomItems || []).filter(r => r.action === 'ORDER NOW').slice(0, 10);
+    const q1 = res.abpTotals.total * 0.28, q2 = res.abpTotals.total * 0.22, q3 = res.abpTotals.total * 0.26, q4 = res.abpTotals.total * 0.24;
+
+    return [
+      `### Executive Realistic ABP Plan — ${scopeName} (${getHorizonLabel()})`,
+      `**Strategy:** ${stance} | **Model:** ${getModeLabel()} (Pace ${abpState.runHrsPct}%, FX ${abpState.fxPct}%)${customGoal ? ` | **Goal:** ${customGoal}` : ''}`,
+      ``,
+      `#### 1. Financial Realism & CAP Guardrail Assessment`,
+      `- **Predicted CAP Fund:** **${fmtCur(res.abpTotals.fund)}** across **${fmtNum(res.abpTotals.hrs)} projected run hours** (verified at **${res.overallFundMatchPct.toFixed(2)}%** historical formula accuracy).`,
+      `- **1-to-1 BOM CAP Spend (FMC):** **${fmtCur(res.abpTotals.fmc)}** (**${utilPct}%** utilization), driven by **${res.procSummary.lifeDriverCount} Exact-HMR recurring parts** plus mature peer-slab & trailing yearly consumption.`,
+      `- **Non-Cap & GET Budget:** **${fmtCur(res.abpTotals.nonCap + res.abpTotals.get)}** (Non-Cap ${fmtCur(res.abpTotals.nonCap)} + GET ${fmtCur(res.abpTotals.get)}) → **Total All-Category BOM: ${fmtCur(res.abpTotals.total)}**.`,
+      `- **Projected Net CAP Position:** **${fmtCur(res.abpTotals.net)}** (${res.abpTotals.net >= 0 ? 'Healthy projected CAP surplus — maintain discipline on major recon assemblies' : 'Overrun risk detected — trigger executive cost control & recon rebuild reviews'}).`,
+      ``,
+      `#### 2. Recommended Quarterly Execution & Cashflow Phasing (Q1–Q4)`,
+      `- **Q1 (Pre-Slab Readiness — 28% | ${fmtCur(q1)}):** Immediately release PRs for urgent \`ORDER NOW\` VMI shortfalls and stage major assemblies ahead of imminent slab crossings.`,
+      `- **Q2 (Monsoon / Routine PM — 22% | ${fmtCur(q2)}):** Focus on Exact-HMR preventive consumables, seals, hoses, and undercarriage GET wear parts.`,
+      `- **Q3 (Peak Overhaul Window — 26% | ${fmtCur(q3)}):** Execute scheduled mid-year slab transition overhauls and audit Non-OEM / Operational Impact leakage.`,
+      `- **Q4 (Year-End Reconciliation — 24% | ${fmtCur(q4)}):** Reconcile VMI inventory against actual run hours and pre-book long-lead Komatsu spares for next operating year.`,
+      ``,
+      `#### 3. Imminent Slab Crossings to Prepare First`,
+      ...soonest.map(p => `- **${p.u.mc} (${p.u.equipment}, ${p.u.fleet_cohort}):** ${p.curSlab} → **${p.nextSlab}** in **${fmtNum(p.hrsToNext)} hrs (~${fmtNum(p.daysToNext)} days)** | ABP Fund ${fmtCur(p.projFund)} vs FMC ${fmtCur(p.projFmc)}.`),
+      ``,
+      `#### 4. Top Priority Procurement & VMI Orders (Action Immediately)`,
+      ...(urgentOrders.length
+        ? urgentOrders.map((r, i) => `${i + 1}. **${r.material}**${r.umcNo ? ` (SAP UMC: \`${r.umcNo}\`)` : ''} — ${r.description} | **Order Qty: ${r.netOrder}** (ABP ${r.plannedQty}, VMI ${r.vmiAvail ?? 0}) | **Est. Cost: ${fmtCur(r.estOrderCost)}** | Driver: *${r.primaryDriver}*${r.avgHmr ? ` (${Math.round(r.avgHmr)}h life)` : ''}.`)
+        : ['- No urgent VMI deficits detected in the current scope; monitor `VERIFY STOCK` items for New Fleet SKUs.']),
+      ``,
+      `#### 5. Practical Realism & Cost-Control Recommendations`,
+      `- **Convert Operational Impact to Preventive PM:** Review top Non-Cap / Operational Impact lines quarterly to prevent unplanned hose, radiator, and cylinder failures.`,
+      `- **Lock Long-Lead Recon Assemblies Early:** Engine & transmission recon assemblies dominate top BOM spend — confirm Komatsu/L&T lead times 90 days ahead of slab entry.`,
+      `- **Close VMI Mapping Gaps:** Audit unmapped \`VERIFY STOCK\` SKUs (especially New Fleet SAP UMCs) in Tata Steel SAP before raising duplicate POs.`
+    ].join('\n');
+  }
+
+  async function runAiRealisticPlanGenerator() {
+    if (abpState.aiGenerating) return;
+    const res = abpState.lastRes || computeAbpEngine();
+    const stanceEl = document.getElementById('abpAiStance');
+    const goalEl = document.getElementById('abpAiGoal');
+    const outEl = document.getElementById('abpAiOutput');
+    const footEl = document.getElementById('abpAiFooter');
+    const statusEl = document.getElementById('abpAiStatusTxt');
+    const btn = document.getElementById('btnRunAbpAiGen');
+
+    const stanceLabel = stanceEl?.options[stanceEl.selectedIndex]?.text || 'Balanced Realistic ABP';
+    const customGoal = (goalEl?.value || '').trim();
+    const scopeName = abpState.mc !== 'ALL' ? `Machine ${abpState.mc}` : (abpState.fleet !== 'ALL' ? `${abpState.fleet} Fleet` : 'Full KIM Fleet (20 Active Units)');
+
+    abpState.aiGenerating = true;
+    if (btn) { btn.disabled = true; btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Generating Plan…`; }
+    if (outEl) {
+      outEl.innerHTML = `<div class="kim-ai-thinking" style="padding:24px;"><span class="kim-ai-dots"><span></span><span></span><span></span></span><span>Building a realistic ${esc(getHorizonLabel())} execution &amp; procurement plan for ${esc(scopeName)}…</span></div>`;
+    }
+    if (footEl) footEl.style.display = 'none';
+
+    const compactContext = {
+      scope: scopeName,
+      horizon: getHorizonLabel(),
+      model: getModeLabel(),
+      assumptions: { runHrsPacePct: abpState.runHrsPct, fxParityPct: abpState.fxPct },
+      strategy: stanceLabel,
+      customGoal: customGoal || 'None',
+      totals: {
+        activeUnits: res.activePlans.length,
+        projectedRunHrs: Math.round(res.abpTotals.hrs),
+        predictedCapFund: Math.round(res.abpTotals.fund),
+        predictedFmcSpend: Math.round(res.abpTotals.fmc),
+        predictedNonCap: Math.round(res.abpTotals.nonCap),
+        predictedGet: Math.round(res.abpTotals.get),
+        predictedTotalBom: Math.round(res.abpTotals.total),
+        projectedNetCapBalance: Math.round(res.abpTotals.net),
+        capFundMatchPct: Number(res.overallFundMatchPct.toFixed(2)),
+        fmcMatchPct: Number(res.overallSpendMatchPct.toFixed(2))
+      },
+      fleetSplit: res.fleetSummary.map(f => ({
+        equipment: f.equipment, units: f.activeUnits, hrs: Math.round(f.hrs),
+        fund: Math.round(f.fund), fmc: Math.round(f.fmc), nonCapGet: Math.round(f.nonCap + f.get),
+        net: Math.round(f.net), orderNowParts: f.orderNowCount
+      })),
+      imminentSlabCrossings: [...res.activePlans]
+        .sort((a, b) => (a.daysToNext || 9999) - (b.daysToNext || 9999))
+        .slice(0, 8)
+        .map(p => ({ mc: p.u.mc, equipment: p.u.equipment, cohort: p.u.fleet_cohort, curSlab: p.curSlab, nextSlab: p.nextSlab, hrsToNext: Math.round(p.hrsToNext), daysToNext: p.daysToNext, projHrs: Math.round(p.projHrs), fund: Math.round(p.projFund), fmc: Math.round(p.projFmc), net: Math.round(p.projNet) })),
+      topOrderNowParts: (res.allBomItems || []).filter(r => r.action === 'ORDER NOW').slice(0, 14).map(r => ({
+        partNo: r.material, sapUmc: r.umcNo || null, desc: r.description, spendCat: r.spendCat, subCat: r.subCat,
+        driver: r.primaryDriver, exactHmr: Math.round(r.avgHmr || 0), abpQty: r.plannedQty, vmiAvail: r.vmiAvail,
+        netOrder: r.netOrder, netOrderCost: Math.round(r.estOrderCost), units: r.targetUnitsList.slice(0, 5)
+      })),
+      procurementStats: res.procSummary
+    };
+
+    const userPrompt = `Act as Tata Steel KIM's Senior Heavy-Mining Maintenance & ABP Planning Head. Generate a **crisp, realistic, board-ready ${getHorizonLabel()} Execution & Procurement Plan** for **${scopeName}** using the strategy **"${stanceLabel}"**${customGoal ? ` with special focus on: "${customGoal}"` : ''}.
+IMPORTANT FORMAT INSTRUCTION: Output clean, well-structured Markdown headings and bullet points ONLY (do NOT output \`\`\`widget JSON code fences). Include:
+1. **Executive Realism Summary** (CAP Fund vs BOM FMC utilization, net balance, key risk/opportunity)
+2. **Quarterly Phased Spend & Maintenance Schedule (Q1–Q4)** tied to the imminent slab crossings
+3. **Priority Procurement & VMI Action Plan** (cite exact Part No., SAP UMC NO., Net Order Qty, Cost & Exact HMR life)
+4. **Fleet / Machine-Specific Watchlist & Cost-Optimization Levers** (practical mining steps to protect CAP surplus & availability).`;
+
+    let fullText = '';
+    let usedSource = 'Gemini Live Realistic Engine';
+
+    try {
+      const resp = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: [{ role: 'user', content: userPrompt }],
+          context: { abpStudioPlanContext: compactContext }
+        })
+      });
+      if (!resp.ok || !resp.body) throw new Error(`HTTP ${resp.status}`);
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      let lastTs = 0;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split('\n');
+        buf = lines.pop() || '';
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith('data:')) continue;
+          try {
+            const evt = JSON.parse(line.slice(5).trim());
+            if (evt.delta) {
+              fullText += evt.delta;
+              const now = performance.now();
+              if (now - lastTs > 75) {
+                lastTs = now;
+                const cleaned = fullText.replace(/```widget[\s\S]*?```/g, '').trim();
+                if (outEl) { outEl.innerHTML = renderAiMarkdown(cleaned); outEl.scrollTop = outEl.scrollHeight; }
+              }
+            } else if (evt.done && evt.model) {
+              usedSource = `Generated live via ${evt.model}`;
+            } else if (evt.error && !fullText) {
+              throw new Error(evt.error);
+            }
+          } catch (_) {}
+        }
+      }
+      fullText = fullText.replace(/```widget[\s\S]*?```/g, '').trim();
+      if (!fullText) throw new Error('Empty stream');
+    } catch (_) {
+      fullText = buildLocalRealisticPlan(res, stanceLabel, customGoal);
+      usedSource = 'Generated via Instant Deterministic ABP Planner';
+    } finally {
+      abpState.aiGenerating = false;
+      abpState.lastAiPlanText = fullText;
+      if (btn) { btn.disabled = false; btn.innerHTML = `<i class="fa-solid fa-bolt"></i> Regenerate Plan`; }
+      if (outEl) outEl.innerHTML = renderAiMarkdown(fullText);
+      if (statusEl) statusEl.textContent = `${usedSource} • Ready for Excel Export`;
+      if (footEl) footEl.style.display = 'flex';
+    }
+  }
+
+  // ==========================================================================
+  // MULTI-SHEET EXCEL (.XLSX) WORKBOOK GENERATOR (FULL ANALYSIS + AI PLAN)
+  // ==========================================================================
+  function autoFitSheet(ws, aoa) {
+    const colWidths = [];
+    aoa.forEach(row => {
+      (row || []).forEach((cell, i) => {
+        const len = String(cell ?? '').length;
+        colWidths[i] = Math.min(48, Math.max(colWidths[i] || 10, len + 3));
+      });
+    });
+    ws['!cols'] = colWidths.map(w => ({ wch: w }));
+  }
+
+  function exportAbpExcelWorkbook(customRes = null, scopeTag = null, includeAi = false) {
+    const res = customRes || abpState.lastRes || computeAbpEngine();
+    const horizonLbl = getHorizonLabel();
+    const scopeName = scopeTag || (abpState.mc !== 'ALL' ? `Machine_${abpState.mc}` : (abpState.fleet !== 'ALL' ? abpState.fleet.replace(/\s+/g, '_') : 'Full_KIM_Fleet'));
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const utilPct = res.abpTotals.fund > 0 ? Number(((res.abpTotals.fmc / res.abpTotals.fund) * 100).toFixed(2)) : 0;
+
+    // Sheet 1: Executive Summary
+    const s1 = [
+      ['TATA STEEL KIM — UNIFIED ABP & NEXT-SLAB PLANNING WORKBOOK'],
+      ['Generated On', new Date().toLocaleString('en-IN'), 'Scope', scopeName.replace(/_/g, ' ')],
+      ['Planning Horizon', horizonLbl, 'Forecast Model', getModeLabel()],
+      ['Run-Hours Pace', `${abpState.runHrsPct}%`, 'USD FX Parity Multiplier', `${abpState.fxPct}%`],
+      [],
+      ['EXECUTIVE FINANCIAL & PROCUREMENT SUMMARY', 'VALUE (INR)', 'FORMATTED', 'NOTES'],
+      ['Active Planned Machines', res.activePlans.length, `${res.activePlans.length} Units`, 'Excludes retired unit 60243 (Jul 2017)'],
+      ['Projected Operating Run Hours', Math.round(res.abpTotals.hrs), `${fmtNum(res.abpTotals.hrs)} Hrs`, 'Exact contractual slab-boundary split'],
+      ['Predicted Contractual CAP Fund', Number(res.abpTotals.fund.toFixed(2)), fmtCur(res.abpTotals.fund), `${res.overallFundMatchPct.toFixed(2)}% Historical Formula Match`],
+      ['Predicted CAP Spend (FMC)', Number(res.abpTotals.fmc.toFixed(2)), fmtCur(res.abpTotals.fmc), `${utilPct}% Utilization • ${res.overallSpendMatchPct.toFixed(2)}% Historical Match`],
+      ['Predicted NON-CAP (NON-FMC) Spend', Number(res.abpTotals.nonCap.toFixed(2)), fmtCur(res.abpTotals.nonCap), 'Accidental / Operational Impact / Improvements'],
+      ['Predicted GET Spend', Number(res.abpTotals.get.toFixed(2)), fmtCur(res.abpTotals.get), 'Ground Engaging Tools'],
+      ['Total All-Category Planned Spend (BOM)', Number(res.abpTotals.total.toFixed(2)), fmtCur(res.abpTotals.total), '1-to-1 reconciled to Procurement_Materials_BOM'],
+      ['Projected Net CAP Balance', Number(res.abpTotals.net.toFixed(2)), fmtCur(res.abpTotals.net), res.abpTotals.net >= 0 ? 'Projected CAP Surplus' : 'Projected CAP Overrun Buffer'],
+      [],
+      ['PROCUREMENT & VMI ACTION SUMMARY', 'COUNT / VALUE', 'NOTES'],
+      ['Total Planned Spares / Materials', res.procSummary.allProcCount, `${res.procSummary.lifeDriverCount} driven by Exact HMR Life Cycles`],
+      ['ORDER NOW (VMI Deficit Parts)', res.procSummary.allOrderNowCount, 'VMI stock below projected ABP requirement'],
+      ['VERIFY STOCK (Unmapped SKUs)', res.actionCounts?.['VERIFY STOCK'] || 0, 'Verify physical store / SAP stock before PR'],
+      ['PLAN REORDER (Low Buffer)', res.actionCounts?.['PLAN REORDER'] || 0, 'Adequate now, monitor buffer'],
+      ['IN STOCK (Sufficient VMI)', res.actionCounts?.['IN STOCK'] || 0, 'Stock >= 1.25x ABP requirement'],
+      ['Net Procurement Order Budget Needed (INR)', Number(res.procSummary.allNetOrderCost.toFixed(2)), fmtCur(res.procSummary.allNetOrderCost)]
+    ];
+
+    // Sheet 2: Fleet-Wise Consumption Plan
+    const s2 = [
+      ['Equipment Fleet', 'Active Units', 'Projected Run Hrs', 'Pred. CAP Fund (INR)', 'Pred. FMC Spend (INR)', 'Pred. Non-Cap (INR)', 'Pred. GET (INR)', 'Pred. Total Spend (INR)', 'Projected Net CAP (INR)', 'CAP Util. %', 'Planned Parts', 'ORDER NOW Parts'],
+      ...res.fleetSummary.map(f => [
+        f.equipment, f.activeUnits, Math.round(f.hrs), Number(f.fund.toFixed(2)), Number(f.fmc.toFixed(2)),
+        Number(f.nonCap.toFixed(2)), Number(f.get.toFixed(2)), Number(f.total.toFixed(2)), Number(f.net.toFixed(2)),
+        Number(f.utilPct.toFixed(2)), f.partsCount, f.orderNowCount
+      ])
+    ];
+
+    // Sheet 3: Machine-Wise ABP Plan
+    const s3 = [
+      ['M/C Sl. No.', 'Machine No.', 'Equipment', 'Model', 'Fleet Cohort', 'Status', 'Current Slab', 'Next Slab', 'Hrs to Next Slab', 'Est. Days', 'Projected ABP Hrs', 'Slab Split Breakdown', 'Parity Factor', 'Pred. CAP Fund (INR)', 'Pred. FMC Spend (INR)', 'Pred. Non-Cap (INR)', 'Pred. GET (INR)', 'Pred. Total Spend (INR)', 'Projected Net Balance (INR)'],
+      ...res.machinePlans.map(p => [
+        p.u.mc, p.u.cust_no, p.u.equipment, p.u.model, p.u.fleet_cohort, p.isRetired ? 'Retired (Jul 2017)' : 'Active',
+        p.curSlab, p.nextSlab, Math.round(p.hrsToNext || 0), p.isRetired ? 'Retired' : p.daysToNext,
+        Math.round(p.projHrs || 0), p.isRetired ? 'Excluded' : p.segments.map(s => `${s.slab}: ${Math.round(s.hrs)}h`).join(' + '),
+        Number((p.effParity || 0).toFixed(2)), Number(p.projFund.toFixed(2)), Number(p.projFmc.toFixed(2)),
+        Number(p.projNonCap.toFixed(2)), Number(p.projGet.toFixed(2)), Number(p.projTotal.toFixed(2)), Number(p.projNet.toFixed(2))
+      ])
+    ];
+
+    // Sheet 4: Full Procurement Materials BOM
+    const allItems = res.allBomItems || res.procRows || [];
+    const bomHeader = ['Part No.', 'Tata Steel SAP UMC NO.', 'Material Description', 'Spare Sub-Category', 'Spend Type', 'Forecast Driver', 'Target Slabs', 'Machines Requiring Part', 'Unit Count', 'Basis', 'Exact HMR Avg Life', 'Benchmark High HMR', 'Avg Life (Days)', 'ABP Planned Qty', 'Hist. Unit Rate (INR)', 'ABP Planned Spend (INR)', 'VMI Avail.', 'Net Order Qty', 'Net Order Cost (INR)', 'VMI Action'];
+    const mapBomRow = (r) => [
+      r.material, r.umcNo || '', r.description, r.subCat, r.spendCat, r.primaryDriver,
+      r.slabsTxt, (r.targetUnitsList || []).join(', '), r.unitsCount, r.basis,
+      Math.round(r.avgHmr || 0), Math.round(r.highHmr || 0), Math.round(r.avgDays || 0),
+      r.plannedQty, Number((r.unitRate || 0).toFixed(2)), Number(r.totalPlannedVal.toFixed(2)),
+      r.vmiAvail === null ? 'UNMAPPED' : r.vmiAvail, r.netOrder, Number(r.estOrderCost.toFixed(2)), r.action
+    ];
+    const s4 = [bomHeader, ...allItems.map(mapBomRow)];
+
+    // Sheet 5: Priority ORDER NOW & VERIFY STOCK
+    const priorityItems = allItems
+      .filter(r => r.action === 'ORDER NOW' || r.action === 'VERIFY STOCK')
+      .sort((a, b) => (a.action === 'ORDER NOW' ? 0 : 1) - (b.action === 'ORDER NOW' ? 0 : 1) || b.estOrderCost - a.estOrderCost);
+    const s5 = [bomHeader, ...priorityItems.map(mapBomRow)];
+
+    // Sheet 6: Historical Validation (Years + Slabs)
+    const s6 = [
+      ['HISTORICAL VALIDATION — YEAR-WISE ACTUAL VS. ENGINE MATCH'],
+      ['Period', 'Run Hrs', 'Actual CAP Fund (INR)', 'Engine Formula Fund (INR)', 'Fund Match %', 'Actual FMC Spend (INR)', 'Engine Pred. FMC (INR)', 'FMC Match %'],
+      ...res.yearlyHistory.map(r => [r.key, Math.round(r.runHrs), Number(r.actFund.toFixed(2)), Number(r.predFund.toFixed(2)), Number(r.fundAcc.toFixed(2)), Number(r.actFmc.toFixed(2)), Number(r.predFmc.toFixed(2)), Number(r.spendAcc.toFixed(2))]),
+      [],
+      ['HISTORICAL VALIDATION — SLAB-WISE ACTUAL VS. ENGINE MATCH'],
+      ['Slab', 'Run Hrs', 'Actual CAP Fund (INR)', 'Engine Formula Fund (INR)', 'Fund Match %', 'Actual FMC Spend (INR)', 'Engine Pred. FMC (INR)', 'FMC Match %'],
+      ...res.slabHistory.map(r => [r.key, Math.round(r.runHrs), Number(r.actFund.toFixed(2)), Number(r.predFund.toFixed(2)), Number(r.fundAcc.toFixed(2)), Number(r.actFmc.toFixed(2)), Number(r.predFmc.toFixed(2)), Number(r.spendAcc.toFixed(2))])
+    ];
+
+    if (window.XLSX && window.XLSX.utils) {
+      const wb = window.XLSX.utils.book_new();
+      const addSheet = (name, aoa) => {
+        const ws = window.XLSX.utils.aoa_to_sheet(aoa);
+        autoFitSheet(ws, aoa);
+        window.XLSX.utils.book_append_sheet(wb, ws, name);
+      };
+      addSheet('Executive_Summary', s1);
+      addSheet('Fleet_Wise_Plan', s2);
+      addSheet('Machine_Wise_Plan', s3);
+      addSheet('Procurement_Materials_BOM', s4);
+      addSheet('Priority_ORDER_NOW', s5);
+      addSheet('Historical_Validation', s6);
+
+      if (includeAi && abpState.lastAiPlanText) {
+        const aiLines = abpState.lastAiPlanText.split('\n').map(l => [l.replace(/\*\*/g, '').replace(/^#+\s*/, '')]);
+        addSheet('AI_Realistic_Plan', [['AI-GENERATED REALISTIC ABP EXECUTION PLAN'], [], ...aiLines]);
+      }
+
+      window.XLSX.writeFile(wb, `TataSteel_KIM_ABP_Plan_${scopeName}_${abpState.horizon}_${dateStamp}.xlsx`);
+    } else {
+      // Offline fallback to CSV if SheetJS CDN unavailable
+      downloadCsv(`TataSteel_KIM_ABP_Procurement_BOM_${scopeName}_${dateStamp}.csv`, bomHeader, allItems.map(mapBomRow));
     }
   }
 
@@ -1241,23 +1935,30 @@
     if (abpState.initialized) return;
     abpState.initialized = true;
 
-    document.querySelectorAll('#abpSubTabs .fc-subtab-btn').forEach(btn => {
+    // Right chart toggle (Slab Trend vs Fleet Split)
+    document.querySelectorAll('#abpRightChartToggle .seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        abpState.subTab = btn.getAttribute('data-abpsub') || 'abp';
-        document.querySelectorAll('#abpSubTabs .fc-subtab-btn').forEach(b => b.classList.toggle('active', b === btn));
-        document.querySelectorAll('#view-forecast .fc-subpanel').forEach(p =>
-          p.classList.toggle('active', p.id === `abpSub-${abpState.subTab}`)
-        );
+        abpState.rightChartMode = btn.getAttribute('data-abprchart') || 'slab';
+        document.querySelectorAll('#abpRightChartToggle .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
         render();
-        resizeCharts();
       });
     });
 
+    // Quick VMI Action Pills
+    document.querySelectorAll('#abpActionPills .abp-act-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        abpState.procAction = btn.getAttribute('data-abpact') || 'ALL';
+        render();
+      });
+    });
+
+    // Core filters
     document.getElementById('abpHorizonFilter')?.addEventListener('change', (e) => { abpState.horizon = e.target.value; render(); });
     document.getElementById('abpCohortFilter')?.addEventListener('change', (e) => { abpState.cohort = e.target.value; abpState.mc = 'ALL'; render(); });
     document.getElementById('abpMcFilter')?.addEventListener('change', (e) => { abpState.mc = e.target.value; render(); });
     document.getElementById('abpBurnMode')?.addEventListener('change', (e) => { abpState.burnMode = e.target.value; render(); });
 
+    // What-If Sliders (live-update main canvas behind modal)
     document.getElementById('abpRunHrsPct')?.addEventListener('input', (e) => {
       abpState.runHrsPct = Number(e.target.value) || 100;
       const lbl = document.getElementById('abpRunHrsPctLbl');
@@ -1270,9 +1971,20 @@
       if (lbl) lbl.textContent = `${abpState.fxPct}%`;
       render();
     });
+    document.getElementById('btnResetWhatIfSliders')?.addEventListener('click', () => {
+      abpState.runHrsPct = 100;
+      abpState.fxPct = 100;
+      const rEl = document.getElementById('abpRunHrsPct'); if (rEl) rEl.value = 100;
+      const fEl = document.getElementById('abpFxPct'); if (fEl) fEl.value = 100;
+      const l1 = document.getElementById('abpRunHrsPctLbl'); if (l1) l1.textContent = '100%';
+      const l2 = document.getElementById('abpFxPctLbl'); if (l2) l2.textContent = '100%';
+      render();
+    });
 
+    // Reset all ABP Studio controls
     document.getElementById('btnResetAbp')?.addEventListener('click', () => {
       abpState.horizon = '12m_abp';
+      abpState.fleet = 'ALL';
       abpState.cohort = 'ALL';
       abpState.mc = 'ALL';
       abpState.runHrsPct = 100;
@@ -1293,40 +2005,86 @@
       setV('abpProcSpendCat', 'ALL');
       setV('abpProcSubCat', 'ALL');
       setV('abpProcDriver', 'ALL');
-      setV('abpProcAction', 'ALL');
       setV('abpProcSearch', '');
       const l1 = document.getElementById('abpRunHrsPctLbl'); if (l1) l1.textContent = '100%';
       const l2 = document.getElementById('abpFxPctLbl'); if (l2) l2.textContent = '100%';
       render();
     });
 
+    // Procurement inline filters
     document.getElementById('abpProcSpendCat')?.addEventListener('change', (e) => { abpState.procSpendCat = e.target.value; render(); });
     document.getElementById('abpProcSubCat')?.addEventListener('change', (e) => { abpState.procSubCat = e.target.value; render(); });
     document.getElementById('abpProcDriver')?.addEventListener('change', (e) => { abpState.procDriver = e.target.value; render(); });
-    document.getElementById('abpProcAction')?.addEventListener('change', (e) => { abpState.procAction = e.target.value; render(); });
     document.getElementById('abpProcSearch')?.addEventListener('input', (e) => { abpState.procSearch = e.target.value.trim(); render(); });
 
+    // Pop-Up Triggers
+    document.getElementById('btnOpenAbpValidation')?.addEventListener('click', () => {
+      openAbpModal('abpValidationModal');
+      renderAbpBacktestTab(abpState.lastRes || computeAbpEngine());
+      requestAnimationFrame(() => { abpState.charts.backtest?.resize?.(); });
+    });
+    document.getElementById('btnOpenAbpWhatIf')?.addEventListener('click', () => openAbpModal('abpWhatIfModal'));
+    document.getElementById('abpLiveAssumptionChip')?.addEventListener('click', () => openAbpModal('abpWhatIfModal'));
+    document.getElementById('btnOpenAbpAiGen')?.addEventListener('click', openAiGenModal);
+
+    // Backtest Year/Slab pills inside Validation Pop-Up
     document.querySelectorAll('#abpBacktestPills .seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         abpState.btMode = btn.getAttribute('data-abpbt') || 'year';
         document.querySelectorAll('#abpBacktestPills .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
-        render();
+        renderAbpBacktestTab(abpState.lastRes || computeAbpEngine());
       });
     });
 
-    document.getElementById('btnExportAbpCsv')?.addEventListener('click', () => {
-      if (abpState.subTab === 'procurement') {
-        downloadCsv(
-          `KIM_ABP_Procurement_VMI_Plan_${abpState.fleet.replace(/\s+/g, '_')}_${abpState.horizon}.csv`,
-          ['Part No', 'SAP UMC NO.', 'Description', 'Sub-Category', 'Spend Type', 'Forecast Driver', 'Target Slabs', 'Units', 'Basis', 'Avg Life (HMR)', 'High Life (HMR)', 'Avg Life (Days)', 'ABP Planned Qty', 'ABP Planned Spend (INR)', 'VMI Avail', 'Net Order Qty', 'Est. Order Cost (INR)', 'VMI Action'],
-          abpState.lastProcCsvRows
-        );
-      } else {
-        downloadCsv(
-          `KIM_ABP_Next_Year_Budget_Plan_${abpState.fleet.replace(/\s+/g, '_')}_${abpState.horizon}.csv`,
-          ['M/C Sl. No.', 'Equipment', 'Model', 'Cohort', 'Current Slab', 'Next Slab', 'Hrs to Next', 'Est. Days', 'Projected ABP Hrs', 'Parity Factor', 'Pred. CAP Fund (INR)', 'Pred. FMC Spend (INR)', 'Pred. Non-Cap (INR)', 'Pred. GET (INR)', 'Pred. Total Spend (INR)', 'Projected Net Balance (INR)'],
-          abpState.lastAbpCsvRows
-        );
+    // Machine Pop-Up Actions
+    document.getElementById('btnAbpMcFocus')?.addEventListener('click', () => {
+      if (abpState.activeModalMc) {
+        abpState.mc = abpState.activeModalMc;
+        closeAbpModal('abpMachineModal');
+        render();
+      }
+    });
+    document.getElementById('btnAbpMcExportExcel')?.addEventListener('click', () => {
+      if (abpState.activeModalMc) {
+        const mRes = computeSingleMachineRes(abpState.activeModalMc);
+        exportAbpExcelWorkbook(mRes, `Machine_${abpState.activeModalMc}`, false);
+      }
+    });
+
+    // Material Pop-Up Action -> Jump to Part Life Explorer
+    document.getElementById('btnAbpMatOpenLife')?.addEventListener('click', () => {
+      if (abpState.activeModalMat && window.KIM_PART_LIFE) {
+        closeAbpModal('abpMaterialModal');
+        window.KIM_PART_LIFE.openMaterial(abpState.activeModalMat, 'forecast');
+      }
+    });
+
+    // AI Realistic Plan Generator Actions
+    document.getElementById('btnRunAbpAiGen')?.addEventListener('click', runAiRealisticPlanGenerator);
+    document.getElementById('btnCopyAbpAiPlan')?.addEventListener('click', (e) => {
+      if (!abpState.lastAiPlanText) return;
+      navigator.clipboard?.writeText(abpState.lastAiPlanText);
+      const b = e.currentTarget;
+      b.innerHTML = `<i class="fa-solid fa-check"></i> Copied`;
+      setTimeout(() => { b.innerHTML = `<i class="fa-regular fa-copy"></i> Copy Plan`; }, 1500);
+    });
+    document.getElementById('btnExportAbpWithAi')?.addEventListener('click', () => exportAbpExcelWorkbook(null, null, true));
+
+    // Main Multi-Sheet Excel Export Button
+    document.getElementById('btnExportAbpExcel')?.addEventListener('click', () => exportAbpExcelWorkbook(null, null, Boolean(abpState.lastAiPlanText)));
+
+    // Modal Close Buttons, Backdrop Click & Esc Key
+    document.querySelectorAll('[data-close-modal]').forEach(btn => {
+      btn.addEventListener('click', () => closeAbpModal(btn.getAttribute('data-close-modal')));
+    });
+    document.querySelectorAll('.abp-modal-backdrop').forEach(bd => {
+      bd.addEventListener('click', (e) => {
+        if (e.target === bd) closeAbpModal(bd.id);
+      });
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        document.querySelectorAll('.abp-modal-backdrop.open').forEach(bd => closeAbpModal(bd.id));
       }
     });
   }
