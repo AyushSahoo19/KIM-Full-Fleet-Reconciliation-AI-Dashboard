@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="assets/css/studio.css?v=1.0" />
+  <link rel="stylesheet" href="assets/css/studio.css?v=1.3" />
 </head>
 <body>
   <div class="st-shell" id="stShell">
@@ -136,145 +136,236 @@
         </div>
       </section>
 
-      <!-- ==================== TAB 1: OVERVIEW ==================== -->
+      <!-- ==================== TAB 1: OVERVIEW (1-TO-1 CLASSIC VISUALIZATION PARITY) ==================== -->
       <section class="st-view active" id="stView-overview">
         <div class="st-card st-kpi-strip" id="stOverviewKpis"></div>
 
-        <div class="st-card st-card-pad">
-          <div class="st-card-head">
-            <div>
-              <h2 class="st-card-title">CAP Fund vs. FMC Spend</h2>
-              <div class="st-card-sub">Click any bar to inspect machine &amp; material breakdown</div>
+        <!-- Row 1: Two Donuts (CAP Value Breakdown + Spend by Category) | CAP Value vs. CAP Consumption Spline Trend -->
+        <div class="st-grid-overview-top">
+          <div class="st-donut-pair">
+            <div class="st-card st-card-pad">
+              <div class="st-card-head" style="margin-bottom:10px;">
+                <div>
+                  <h2 class="st-card-title">CAP Value Breakdown</h2>
+                  <div class="st-card-sub">Allocated fund by fleet</div>
+                </div>
+              </div>
+              <div class="st-chart-stage xs" style="height:230px;"><canvas id="stChartOvCapDonut"></canvas></div>
             </div>
-            <div class="st-seg" id="stOvTrendSeg">
-              <button type="button" class="st-seg-btn active" data-ovmode="year">By Year</button>
-              <button type="button" class="st-seg-btn" data-ovmode="slab">By Slab</button>
-            </div>
-          </div>
-          <div class="st-chart-stage"><canvas id="stChartOvTrend"></canvas></div>
-        </div>
 
-        <div class="st-grid-asym">
-          <div class="st-card st-card-pad">
-            <div class="st-card-head">
-              <div>
-                <h2 class="st-card-title">Fleet &amp; Category Mix</h2>
-                <div class="st-card-sub">Click any fleet bar to filter</div>
+            <div class="st-card st-card-pad">
+              <div class="st-card-head" style="margin-bottom:10px;">
+                <div>
+                  <h2 class="st-card-title">Spend by Category</h2>
+                  <div class="st-card-sub">FMC, Non-Cap &amp; GET</div>
+                </div>
               </div>
-              <div class="st-seg" id="stOvDonutSeg">
-                <button type="button" class="st-seg-btn active" data-ovdon="cat">Spend Mix</button>
-                <button type="button" class="st-seg-btn" data-ovdon="fund">CAP Fund</button>
-              </div>
-            </div>
-            <div class="st-grid-2" style="align-items:center;">
-              <div class="st-chart-stage xs"><canvas id="stChartOvDonut"></canvas></div>
-              <div class="st-bar-list" id="stOvFleetBars"></div>
+              <div class="st-chart-stage xs" style="height:230px;"><canvas id="stChartOvCatDonut"></canvas></div>
             </div>
           </div>
 
           <div class="st-card st-card-pad">
-            <div class="st-card-head">
+            <div class="st-card-head" style="margin-bottom:10px;">
               <div>
-                <h2 class="st-card-title">Active Fleet Register</h2>
-                <div class="st-card-sub">Click any unit to inspect its ABP &amp; slab plan</div>
+                <h2 class="st-card-title">CAP Value vs. CAP Consumption Trend</h2>
+                <div class="st-card-sub">Click any point to inspect yearly breakdown</div>
               </div>
-              <span class="st-badge neutral" id="stOvUnitCount">21 Units</span>
+              <span class="st-badge blue" id="stOvSplineBadge">YEAR 1–12</span>
             </div>
-            <div class="st-table-wrap" style="max-height:290px;">
-              <table class="st-table">
-                <thead>
-                  <tr>
-                    <th>Machine</th>
-                    <th class="num">CAP Fund</th>
-                    <th class="num">FMC Spend</th>
-                    <th class="num">Net Balance</th>
-                  </tr>
-                </thead>
-                <tbody id="stTbodyOvUnits"></tbody>
-              </table>
-            </div>
+            <div class="st-chart-stage xs" style="height:230px;"><canvas id="stChartOvSpline"></canvas></div>
           </div>
         </div>
-      </section>
 
-      <!-- ==================== TAB 2: SLAB & YEAR ==================== -->
-      <section class="st-view" id="stView-analytics">
-        <div class="st-card st-kpi-strip" id="stSyKpis"></div>
-
+        <!-- Row 2: Slab-wise CAP Value vs. CAP Consumption — Bar Comparison & Trend -->
         <div class="st-card st-card-pad">
           <div class="st-card-head">
             <div>
-              <h2 class="st-card-title" id="stSyMainTitle">Slab-Wise Consumption &amp; CAP Fund</h2>
-              <div class="st-card-sub">Click any slab bar to inspect sub-categories &amp; materials below</div>
+              <h2 class="st-card-title">Slab-wise CAP Value vs. CAP Consumption — Bar Comparison &amp; Trend</h2>
+              <div class="st-card-sub">Click any slab bar to inspect machine &amp; material breakdown</div>
             </div>
-            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-              <div class="st-seg" id="stSyModeSeg">
-                <button type="button" class="st-seg-btn active" data-symode="slab">Slab Analysis</button>
-                <button type="button" class="st-seg-btn" data-symode="year">Year-wise CAP</button>
-              </div>
-              <button type="button" class="st-btn-ghost sm" id="btnStSyTableToggle">
-                <i class="fa-solid fa-table"></i> <span>Table</span>
-              </button>
-            </div>
+            <span class="st-badge neutral" id="stOvSlabBarBadge">SLAB 1–9</span>
           </div>
-          <div class="st-chart-stage"><canvas id="stChartSyMain"></canvas></div>
-          <div class="st-table-wrap" id="stSyCalcWrap" style="display:none; max-height:260px; margin-top:14px;">
+          <div class="st-chart-stage"><canvas id="stChartOvSlabCompare"></canvas></div>
+        </div>
+
+        <!-- Row 3: M/C Serial Number Comparison | Slab-wise Trends Across M/C Serial Numbers -->
+        <div class="st-grid-2">
+          <div class="st-card st-card-pad">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title" id="stOvUnitCompTitle">M/C Serial Number Comparison</h2>
+                <div class="st-card-sub">CAP Fund vs. FMC Spend by serial number</div>
+              </div>
+            </div>
+            <div class="st-chart-stage sm"><canvas id="stChartOvUnitComp"></canvas></div>
+          </div>
+
+          <div class="st-card st-card-pad">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title" id="stOvUnitTrendTitle">Slab-wise Trends Across M/C Serial Numbers</h2>
+                <div class="st-card-sub">Compare serial-number FMC progression across slabs</div>
+              </div>
+            </div>
+            <div class="st-chart-stage sm"><canvas id="stChartOvUnitSlabs"></canvas></div>
+          </div>
+        </div>
+
+        <!-- Row 4: M/C Serial Number Performance & Slab Consumption Matrix -->
+        <div class="st-card st-card-pad">
+          <div class="st-card-head">
+            <div>
+              <h2 class="st-card-title">M/C Serial Number Performance &amp; Slab Consumption Matrix</h2>
+              <div class="st-card-sub">Click any unit row to inspect its ABP &amp; slab plan</div>
+            </div>
+            <span class="st-badge neutral" id="stOvUnitCount">21 Units</span>
+          </div>
+          <div class="st-table-wrap" style="max-height:320px;">
             <table class="st-table">
               <thead>
                 <tr>
-                  <th>Period</th>
+                  <th>M/C Sl. No. &amp; Fleet</th>
                   <th class="num">Run Hrs</th>
                   <th class="num">CAP Fund</th>
-                  <th class="num">FMC</th>
+                  <th class="num">FMC Spend</th>
                   <th class="num">Non-Cap</th>
                   <th class="num">GET</th>
-                  <th class="num">Net CAP</th>
+                  <th class="num">Net Balance</th>
+                  <th>Peak Slab</th>
                 </tr>
               </thead>
-              <tbody id="stTbodySyCalc"></tbody>
+              <tbody id="stTbodyOvUnits"></tbody>
             </table>
           </div>
         </div>
+      </section>
 
-        <div class="st-grid-asym-r">
-          <div class="st-card st-card-pad">
-            <div class="st-card-head">
-              <div>
-                <h2 class="st-card-title">Select Slab</h2>
-                <div class="st-card-sub">Pick a slab to view spare sub-categories</div>
-              </div>
-            </div>
-            <div class="st-bar-list" id="stSySlabList"></div>
+      <!-- ==================== TAB 2: SLAB & YEAR (1-TO-1 CLASSIC ORGANIZATION) ==================== -->
+      <section class="st-view" id="stView-analytics">
+        <div class="st-card st-kpi-strip" id="stSyKpis"></div>
+
+        <!-- Clean Top Sub-View Toggle (Slab Analysis | Year-wise CAP Calculation) -->
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+          <div class="st-seg" id="stSyModeSeg">
+            <button type="button" class="st-seg-btn active" data-symode="slab">Slab Analysis</button>
+            <button type="button" class="st-seg-btn" data-symode="year">Year-wise CAP Calculation</button>
           </div>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="st-btn-ghost sm" id="btnStSyTableToggle">
+              <i class="fa-solid fa-table"></i> <span>Calculation Table</span>
+            </button>
+            <button type="button" class="st-btn-ghost sm" id="btnStSyHmrToggle">
+              <i class="fa-solid fa-table-cells"></i> <span>HMR Life Matrix</span>
+            </button>
+          </div>
+        </div>
 
+        <!-- Slab Analysis Pane -->
+        <div id="stSyPaneSlab" style="display:flex; flex-direction:column; gap:18px;">
+          <!-- Card 1: Slab-wise CAP, Non-Cap & GET Consumption -->
           <div class="st-card st-card-pad">
             <div class="st-card-head">
               <div>
-                <h2 class="st-card-title" id="stSyDrillTitle">Slab Breakdown</h2>
-                <div class="st-card-sub">Click any material to inspect its Part Life across machines</div>
+                <h2 class="st-card-title">Slab-wise CAP, Non-Cap &amp; GET Consumption</h2>
+                <div class="st-card-sub">Click any slab bar to inspect its sub-categories &amp; materials below</div>
               </div>
-              <input type="text" class="st-search-input" id="stSyMatSearch" style="width:190px; height:32px; padding-left:12px; font-size:12px;" placeholder="Filter part or SAP UMC..." />
+              <span class="st-badge blue" id="stSySelBadge">Selected: SLAB 4</span>
             </div>
-            <div class="st-bar-list" id="stSySubCats" style="margin-bottom:14px;"></div>
-            <div class="st-table-wrap" style="max-height:280px;">
+            <div class="st-chart-stage"><canvas id="stChartSyMain"></canvas></div>
+            <div class="st-table-wrap" id="stSyCalcWrap" style="display:none; max-height:260px; margin-top:14px;">
               <table class="st-table">
                 <thead>
-                  <tr>
-                    <th>Part No. / SAP UMC</th>
-                    <th>Sub-Category</th>
-                    <th class="num">Qty</th>
-                    <th class="num">Spend</th>
-                    <th class="num">Avg HMR</th>
-                  </tr>
+                  <tr><th>Slab</th><th class="num">Run Hrs</th><th class="num">CAP Fund</th><th class="num">FMC</th><th class="num">Non-Cap</th><th class="num">GET</th><th class="num">Net CAP</th></tr>
                 </thead>
-                <tbody id="stTbodySyMats"></tbody>
+                <tbody id="stTbodySyCalc"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Card 2: Slab Distribution (Horizontal Bar + Donut) | Selected Slab Breakdown (Sub-Category Chart + Materials) -->
+          <div class="st-grid-asym-r">
+            <div class="st-card st-card-pad">
+              <div class="st-card-head">
+                <div>
+                  <h2 class="st-card-title">Slab Distribution (CAP / Non-Cap / GET)</h2>
+                  <div class="st-card-sub">Click any slab bar to update breakdown</div>
+                </div>
+                <div class="st-seg" id="stSyDistSeg">
+                  <button type="button" class="st-seg-btn active" data-sydist="bar">Bar</button>
+                  <button type="button" class="st-seg-btn" data-sydist="donut">Donut</button>
+                </div>
+              </div>
+              <div class="st-chart-stage" style="height:310px;"><canvas id="stChartSyDist"></canvas></div>
+            </div>
+
+            <div class="st-card st-card-pad">
+              <div class="st-card-head">
+                <div>
+                  <h2 class="st-card-title" id="stSyDrillTitle">Slab Breakdown</h2>
+                  <div class="st-card-sub">Click any material to inspect Part Life across machines</div>
+                </div>
+                <input type="text" class="st-search-input" id="stSyMatSearch" style="width:190px; height:32px; padding-left:12px; font-size:12px;" placeholder="Filter part or SAP UMC..." />
+              </div>
+              <div class="st-chart-stage xs" style="height:170px; margin-bottom:12px;"><canvas id="stChartSySubCat"></canvas></div>
+              <div class="st-table-wrap" style="max-height:240px;">
+                <table class="st-table">
+                  <thead><tr><th>Part No. / SAP UMC</th><th>Sub-Category</th><th class="num">Qty</th><th class="num">Spend</th><th class="num">Avg HMR</th></tr></thead>
+                  <tbody id="stTbodySyMats"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Toggleable HMR Interval Matrix & Material Life Benchmarking -->
+          <div class="st-card st-card-pad" id="stSyHmrCard" style="display:none;">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title">Slab-wise HMR Interval Matrix &amp; Material Life Benchmarking</h2>
+                <div class="st-card-sub">Search any material to compare its life across slabs</div>
+              </div>
+              <div style="display:flex; gap:8px; align-items:center;">
+                <input type="text" class="st-search-input" id="stSyHmrSearch" style="width:200px; height:32px; padding-left:12px; font-size:12px;" placeholder="Search material..." />
+                <div class="st-seg" id="stSyHmrUnitSeg">
+                  <button type="button" class="st-seg-btn active" data-syhmru="hmr">HMR</button>
+                  <button type="button" class="st-seg-btn" data-syhmru="days">Days</button>
+                </div>
+              </div>
+            </div>
+            <div class="st-chart-stage xs" style="height:210px;"><canvas id="stChartSyHmrBench"></canvas></div>
+          </div>
+        </div>
+
+        <!-- Year-wise CAP Calculation Pane -->
+        <div id="stSyPaneYear" style="display:none; flex-direction:column; gap:18px;">
+          <div class="st-card st-card-pad">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title">Year-wise CAP Fund &amp; All-Category Spend</h2>
+                <div class="st-card-sub">Click any year bar to inspect full historical breakdown</div>
+              </div>
+            </div>
+            <div class="st-chart-stage"><canvas id="stChartSyYear"></canvas></div>
+          </div>
+          <div class="st-card st-card-pad">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title">Year-wise CAP Value Calculation &amp; Reconciliation Matrix</h2>
+                <div class="st-card-sub">Run Hours × Contractual Cost/Hr × USD Parity vs. Actual Spend</div>
+              </div>
+            </div>
+            <div class="st-table-wrap" style="max-height:360px;">
+              <table class="st-table">
+                <thead>
+                  <tr><th>Year</th><th class="num">Run Hrs</th><th class="num">Avg Rate</th><th class="num">Avg Parity</th><th class="num">CAP Fund</th><th class="num">FMC</th><th class="num">Non-Cap</th><th class="num">GET</th><th class="num">Net CAP</th><th class="num">Util %</th></tr>
+                </thead>
+                <tbody id="stTbodySyYearMatrix"></tbody>
               </table>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- ==================== TAB 3: PART LIFE ==================== -->
+      <!-- ==================== TAB 3: PART LIFE (1-TO-1 CLASSIC ORGANIZATION) ==================== -->
       <section class="st-view" id="stView-part-life">
         <div class="st-card st-filter-card">
           <div class="st-filter-left" style="flex:1;">
@@ -294,11 +385,12 @@
 
         <div class="st-card st-kpi-strip" id="stPleKpis"></div>
 
+        <!-- Row 1: Material Life Across Each Machine | Material Life Across Different Slabs -->
         <div class="st-grid-2">
           <div class="st-card st-card-pad">
             <div class="st-card-head">
               <div>
-                <h2 class="st-card-title">Machine-to-Machine Life Benchmark</h2>
+                <h2 class="st-card-title">Material Life Across Each Machine vs. Benchmark</h2>
                 <div class="st-card-sub" id="stPleMcSub">Highest vs. Fleet Average vs. Lowest observed life</div>
               </div>
               <span class="st-badge green" id="stPleBasisBadge">Exact HMR</span>
@@ -309,68 +401,157 @@
           <div class="st-card st-card-pad">
             <div class="st-card-head">
               <div>
-                <h2 class="st-card-title">Slab-Wise Life Progression</h2>
-                <div class="st-card-sub">Average life achieved across operating slabs</div>
+                <h2 class="st-card-title">Material Life Across Different Slabs</h2>
+                <div class="st-card-sub">Realized life progression across operating slabs</div>
               </div>
             </div>
             <div class="st-chart-stage sm"><canvas id="stChartPleSlab"></canvas></div>
           </div>
         </div>
 
+        <!-- Row 2: Machine-Wise Consumption Spend & Quantity | Machine-Wise Life & Benchmark Ledger -->
+        <div class="st-grid-2">
+          <div class="st-card st-card-pad">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title">Machine-Wise Consumption Spend &amp; Quantity</h2>
+                <div class="st-card-sub">Total spend and replacement quantity per serial number</div>
+              </div>
+            </div>
+            <div class="st-chart-stage sm"><canvas id="stChartPleSpendQty"></canvas></div>
+          </div>
+
+          <div class="st-card st-card-pad">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title">Machine-Wise Life &amp; Benchmark Ledger</h2>
+                <div class="st-card-sub">Click any machine to inspect its ABP &amp; spare forecast</div>
+              </div>
+            </div>
+            <div class="st-table-wrap" style="max-height:255px;">
+              <table class="st-table">
+                <thead>
+                  <tr><th>Machine</th><th class="num">Avg HMR</th><th class="num">Avg Days</th><th class="num">Events</th><th class="num">Elapsed</th><th>Status</th></tr>
+                </thead>
+                <tbody id="stTbodyPleMc"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 3: Replacement History & Realized Life Intervals -->
         <div class="st-card st-card-pad">
           <div class="st-card-head">
             <div>
-              <h2 class="st-card-title">Machine Lifecycle Audit</h2>
-              <div class="st-card-sub">Click any machine to inspect its ABP &amp; spare forecast</div>
+              <h2 class="st-card-title">Replacement History &amp; Realized Life Intervals</h2>
+              <div class="st-card-sub">Chronological PO replacements with recorded HMR readings</div>
             </div>
+            <span class="st-badge neutral" id="stPleHistCount">0 Events</span>
           </div>
-          <div class="st-table-wrap" style="max-height:280px;">
+          <div class="st-table-wrap" style="max-height:260px;">
             <table class="st-table">
               <thead>
-                <tr>
-                  <th>Machine &amp; Fleet</th>
-                  <th class="num">Avg HMR Life</th>
-                  <th class="num">Avg Days</th>
-                  <th class="num">Events</th>
-                  <th class="num">Elapsed HMR</th>
-                  <th>Status</th>
-                </tr>
+                <tr><th>Date</th><th>Machine</th><th>Slab</th><th class="num">HMR Reading</th><th class="num">Interval</th><th class="num">Qty</th><th class="num">Spend</th></tr>
               </thead>
-              <tbody id="stTbodyPleMc"></tbody>
+              <tbody id="stTbodyPleHist"></tbody>
             </table>
           </div>
         </div>
       </section>
 
-      <!-- ==================== TAB 4: FLEET CONSUMPTION ==================== -->
+      <!-- ==================== TAB 4: FLEET CONSUMPTION (1-TO-1 CLASSIC ORGANIZATION) ==================== -->
       <section class="st-view" id="stView-fleet-consumption">
         <div class="st-card st-kpi-strip" id="stFcKpis"></div>
 
-        <div class="st-card st-card-pad">
-          <div class="st-card-head">
-            <div>
-              <h2 class="st-card-title">Fleet &amp; Machine Slab Breakdown</h2>
-              <div class="st-card-sub">Pick a machine below and click any slab bar to open the Sub-Category &amp; Benchmark Drawer</div>
-            </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+          <div class="st-seg" id="stFcSubSeg">
+            <button type="button" class="st-seg-btn active" data-fcsub="slabs">Slab Breakdown &amp; Comparison</button>
+            <button type="button" class="st-seg-btn" data-fcsub="benchmark">Material Life Benchmark</button>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="st-btn-ghost sm" id="btnStFcTableToggle">
+              <i class="fa-solid fa-table"></i> <span>Table</span>
+            </button>
             <button type="button" class="st-btn-primary sm" id="btnStFcOpenDrawer">
-              <i class="fa-solid fa-table-columns"></i> Slab Drawer
+              <i class="fa-solid fa-table-columns"></i> <span>Slab Drawer</span>
             </button>
           </div>
-          <div class="st-chip-row" id="stFcMcChips" style="margin-bottom:14px;"></div>
-          <div class="st-chart-stage"><canvas id="stChartFcSlab"></canvas></div>
         </div>
 
-        <div class="st-card st-card-pad">
-          <div class="st-card-head">
-            <div>
-              <h2 class="st-card-title">Machine-to-Machine Slab Comparison</h2>
-              <div class="st-card-sub">Compare machines within the active fleet for any selected slab</div>
+        <!-- Pane A: Slab Breakdown & Machine Comparison -->
+        <div id="stFcPaneSlabs" style="display:flex; flex-direction:column; gap:18px;">
+          <div class="st-card st-card-pad">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title">Fleet Overall Slab Breakdown — CAP, NON-CAP &amp; GET</h2>
+                <div class="st-card-sub">Select a machine below and click any slab bar to open the Sub-Category &amp; Benchmark Drawer</div>
+              </div>
             </div>
-            <select id="stFcCompSlab" class="st-select" title="Filter comparison by Slab">
-              <option value="ALL">All Slabs Combined</option>
-            </select>
+            <div class="st-chip-row" id="stFcMcChips" style="margin-bottom:14px;"></div>
+            <div class="st-chart-stage"><canvas id="stChartFcSlab"></canvas></div>
+            <div class="st-table-wrap" id="stFcOverallTableWrap" style="display:none; max-height:240px; margin-top:14px;">
+              <table class="st-table">
+                <thead><tr><th>Slab</th><th class="num">CAP (FMC)</th><th class="num">Non-Cap</th><th class="num">GET</th><th class="num">Total Spend</th></tr></thead>
+                <tbody id="stTbodyFcOverall"></tbody>
+              </table>
+            </div>
           </div>
-          <div class="st-chart-stage sm"><canvas id="stChartFcComp"></canvas></div>
+
+          <div class="st-card st-card-pad">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title">Machine-to-Machine Slab Trend Comparison</h2>
+                <div class="st-card-sub">Compare machines across slabs — click any bar to open its Slab Drawer</div>
+              </div>
+              <select id="stFcCompSlab" class="st-select" title="Filter comparison by Slab">
+                <option value="ALL">All Slabs Combined</option>
+              </select>
+            </div>
+            <div class="st-chart-stage sm"><canvas id="stChartFcComp"></canvas></div>
+          </div>
+
+          <div class="st-card st-card-pad">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title">Individual Equipment Slab Breakdown</h2>
+                <div class="st-card-sub">Click any equipment card to inspect its slab sub-categories</div>
+              </div>
+            </div>
+            <div class="st-equip-cards-grid" id="stFcEquipCards"></div>
+          </div>
+        </div>
+
+        <!-- Pane B: Material Life Benchmarking -->
+        <div id="stFcPaneBench" style="display:none; flex-direction:column; gap:18px;">
+          <div class="st-card st-card-pad">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title">Benchmarked Material Life — Highest vs. Average vs. Lowest</h2>
+                <div class="st-card-sub">Top fleet materials with verified Exact HMR repeat life intervals</div>
+              </div>
+              <div class="st-seg" id="stFcBmUnitSeg">
+                <button type="button" class="st-seg-btn active" data-fcbmu="hmr">Hours (HMR)</button>
+                <button type="button" class="st-seg-btn" data-fcbmu="days">Days</button>
+              </div>
+            </div>
+            <div class="st-chart-stage"><canvas id="stChartFcBench"></canvas></div>
+          </div>
+
+          <div class="st-card st-card-pad">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title">All Materials Life Benchmarking Ledger</h2>
+                <div class="st-card-sub">Click any material row to open full Part Life explorer</div>
+              </div>
+              <input type="text" class="st-search-input" id="stFcBmSearch" style="width:210px; height:32px; padding-left:12px; font-size:12px;" placeholder="Search Part No. or SAP UMC..." />
+            </div>
+            <div class="st-table-wrap" style="max-height:360px;">
+              <table class="st-table">
+                <thead><tr><th>Part No. / SAP UMC</th><th>Sub-Cat</th><th class="num">Lowest</th><th class="num">Average</th><th class="num">Highest Benchmark</th><th class="num">Spend</th></tr></thead>
+                <tbody id="stTbodyFcBench"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -592,6 +773,6 @@
   <script src="data/dashboard_data.js?v=13.6"></script>
   <script src="assets/js/ai/abp_forecast_engine.js?v=13.6"></script>
   <script src="assets/js/ai/recon_query_engine.js?v=13.6"></script>
-  <script src="assets/js/studio/studio_app.js?v=1.1"></script>
+  <script src="assets/js/studio/studio_app.js?v=1.3"></script>
 </body>
 </html>

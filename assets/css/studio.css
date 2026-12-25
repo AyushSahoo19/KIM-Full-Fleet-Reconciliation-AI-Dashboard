@@ -1311,3 +1311,49 @@ html, body {
   .st-ai-shell { grid-template-columns: 1fr; }
   .st-ai-threads { display: none; }
 }
+
+/* Extra clean grid helpers for 1-to-1 Classic Visualization Parity */
+.st-grid-overview-top {
+  display: grid;
+  grid-template-columns: 1.05fr 1.25fr;
+  gap: 18px;
+}
+
+.st-donut-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.st-equip-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+  gap: 12px;
+}
+
+.st-equip-mini-card {
+  padding: 14px 15px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: all 0.14s ease;
+  cursor: pointer;
+}
+
+.st-equip-mini-card:hover {
+  background: var(--surface);
+  border-color: var(--accent);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-card);
+}
+
+@media (max-width: 1180px) {
+  .st-grid-overview-top { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 680px) {
+  .st-donut-pair { grid-template-columns: 1fr; }
+}
