@@ -2373,6 +2373,44 @@
             </table>
           </div>`;
       } else {
+        const badgeTone = (v) => v >= 90 ? 'green' : (v >= 75 ? 'amber' : 'red');
+        let theadHtml = '', tbodyHtml = '', tfootHtml = '';
+
+        if (cat === 'non_cap' || cat === 'get') {
+          const isGet = cat === 'get';
+          const lbl = isGet ? 'GET' : 'Non-Cap';
+          theadHtml = `<tr><th>Period</th><th class="num">Run Hrs</th><th class="num">Act. ${lbl}</th><th class="num">Eng. ${lbl}</th><th class="num">Variance</th><th class="num">${lbl} Match</th></tr>`;
+          tbodyHtml = rows.map(r => {
+            const act = isGet ? r.actGet : r.actNonCap;
+            const pred = isGet ? r.predGet : r.predNonCap;
+            const acc = isGet ? r.getAcc : r.nonCapAcc;
+            return `<tr class="clickable" data-hper="${esc(r.key)}"><td><strong>${esc(r.key)}</strong></td><td class="num">${fmtNum(Math.round(r.runHrs || 0))}</td><td class="num">${fmtCur(act)}</td><td class="num"><strong>${fmtCur(pred)}</strong></td><td class="num">${fmtCur(act - pred)}</td><td class="num"><span class="st-badge ${badgeTone(acc)}">${acc.toFixed(1)}%</span></td></tr>`;
+          }).join('');
+          const tH = rows.reduce((s, r) => s + (Number(r.runHrs) || 0), 0);
+          const tA = rows.reduce((s, r) => s + (isGet ? r.actGet : r.actNonCap), 0);
+          const tP = rows.reduce((s, r) => s + (isGet ? r.predGet : r.predNonCap), 0);
+          const ov = isGet ? res.overallGetMatchPct : res.overallNonCapMatchPct;
+          tfootHtml = `<tr><td>Total</td><td class="num">${fmtNum(Math.round(tH))}</td><td class="num">${fmtCur(tA)}</td><td class="num">${fmtCur(tP)}</td><td class="num">${fmtCur(tA - tP)}</td><td class="num"><span class="st-badge blue">${ov.toFixed(1)}%</span></td></tr>`;
+        } else if (cat === 'all') {
+          theadHtml = `<tr><th>Period</th><th class="num">Act. FMC</th><th class="num">Act. Non-Cap</th><th class="num">Act. GET</th><th class="num">Act. Total</th><th class="num">Eng. Total</th><th class="num">Total Match</th></tr>`;
+          tbodyHtml = rows.map(r => `<tr class="clickable" data-hper="${esc(r.key)}"><td><strong>${esc(r.key)}</strong></td><td class="num">${fmtCur(r.actFmc)}</td><td class="num">${fmtCur(r.actNonCap)}</td><td class="num">${fmtCur(r.actGet)}</td><td class="num"><strong>${fmtCur(r.actTotal)}</strong></td><td class="num"><strong>${fmtCur(r.predTotal)}</strong></td><td class="num"><span class="st-badge ${badgeTone(r.totalAcc)}">${r.totalAcc.toFixed(1)}%</span></td></tr>`).join('');
+          const tF = rows.reduce((s, r) => s + r.actFmc, 0);
+          const tN = rows.reduce((s, r) => s + r.actNonCap, 0);
+          const tG = rows.reduce((s, r) => s + r.actGet, 0);
+          const tAT = rows.reduce((s, r) => s + r.actTotal, 0);
+          const tPT = rows.reduce((s, r) => s + r.predTotal, 0);
+          tfootHtml = `<tr><td>Total</td><td class="num">${fmtCur(tF)}</td><td class="num">${fmtCur(tN)}</td><td class="num">${fmtCur(tG)}</td><td class="num">${fmtCur(tAT)}</td><td class="num">${fmtCur(tPT)}</td><td class="num"><span class="st-badge green">${res.overallTotalMatchPct.toFixed(1)}%</span></td></tr>`;
+        } else {
+          theadHtml = `<tr><th>Period</th><th class="num">Run Hrs</th><th class="num">Act. Fund</th><th class="num">Eng. Fund</th><th class="num">Fund Match</th><th class="num">Act. FMC</th><th class="num">Eng. FMC</th><th class="num">FMC Match</th></tr>`;
+          tbodyHtml = rows.map(r => `<tr class="clickable" data-hper="${esc(r.key)}"><td><strong>${esc(r.key)}</strong></td><td class="num">${fmtNum(Math.round(r.runHrs || 0))}</td><td class="num">${fmtCur(r.actFund)}</td><td class="num"><strong>${fmtCur(r.predFund)}</strong></td><td class="num"><span class="st-badge ${badgeTone(r.fundAcc)}">${r.fundAcc.toFixed(1)}%</span></td><td class="num">${fmtCur(r.actFmc)}</td><td class="num"><strong>${fmtCur(r.predFmc)}</strong></td><td class="num"><span class="st-badge ${badgeTone(r.spendAcc)}">${r.spendAcc.toFixed(1)}%</span></td></tr>`).join('');
+          const tHrs = rows.reduce((s, r) => s + (Number(r.runHrs) || 0), 0);
+          const tAF = rows.reduce((s, r) => s + r.actFund, 0);
+          const tPF = rows.reduce((s, r) => s + r.predFund, 0);
+          const tAC = rows.reduce((s, r) => s + r.actFmc, 0);
+          const tPC = rows.reduce((s, r) => s + r.predFmc, 0);
+          tfootHtml = `<tr><td>Total</td><td class="num">${fmtNum(Math.round(tHrs))}</td><td class="num">${fmtCur(tAF)}</td><td class="num">${fmtCur(tPF)}</td><td class="num"><span class="st-badge green">${res.overallFundMatchPct.toFixed(1)}%</span></td><td class="num">${fmtCur(tAC)}</td><td class="num">${fmtCur(tPC)}</td><td class="num"><span class="st-badge blue">${res.overallSpendMatchPct.toFixed(1)}%</span></td></tr>`;
+        }
+
         body.innerHTML = `
           <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;">
             <div class="st-seg">
@@ -2382,8 +2420,8 @@
               <button type="button" class="st-seg-btn ${cat === 'all' ? 'active' : ''}" data-hcat="all">All Spend</button>
             </div>
             <div class="st-seg">
-              <button type="button" class="st-seg-btn ${mode === 'year' ? 'active' : ''}" data-hmode="year">Year-wise</button>
-              <button type="button" class="st-seg-btn ${mode === 'slab' ? 'active' : ''}" data-hmode="slab">Slab-wise</button>
+              <button type="button" class="st-seg-btn ${mode === 'year' ? 'active' : ''}" data-hmode="year">Year-wise (Y1–Y12)</button>
+              <button type="button" class="st-seg-btn ${mode === 'slab' ? 'active' : ''}" data-hmode="slab">Slab-wise (S1–S9)</button>
             </div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -2394,21 +2432,33 @@
             <span class="st-badge neutral">All Total: ${res.overallTotalMatchPct.toFixed(2)}%</span>
           </div>
           <div class="st-grid-2">
-            <div style="height:260px;"><canvas id="stModalChartCanvas"></canvas></div>
-            <div class="st-table-wrap" style="max-height:260px;">
-              <table class="st-table">
-                <thead><tr><th>Period</th><th class="num">Actual</th><th class="num">Engine</th><th class="num">Match</th></tr></thead>
-                <tbody>${rows.map(r => {
-                  const a = cat === 'non_cap' ? r.actNonCap : (cat === 'get' ? r.actGet : (cat === 'all' ? r.actTotal : r.actFmc));
-                  const p = cat === 'non_cap' ? r.predNonCap : (cat === 'get' ? r.predGet : (cat === 'all' ? r.predTotal : r.predFmc));
-                  const m = cat === 'non_cap' ? r.nonCapAcc : (cat === 'get' ? r.getAcc : (cat === 'all' ? r.totalAcc : r.spendAcc));
-                  return `<tr><td><strong>${esc(r.key)}</strong></td><td class="num">${fmtCur(a)}</td><td class="num">${fmtCur(p)}</td><td class="num"><span class="st-badge ${m >= 90 ? 'green' : 'amber'}">${m.toFixed(1)}%</span></td></tr>`;
-                }).join('')}</tbody>
-              </table>
+            <div style="height:310px; min-width:0;"><canvas id="stModalChartCanvas"></canvas></div>
+            <div style="min-width:0; display:flex; flex-direction:column;">
+              <div class="st-hscroll-bar">
+                <span><i class="fa-solid fa-arrows-left-right" style="margin-right:4px;"></i>Slide table left / right for all columns</span>
+                <div class="st-hscroll-btns">
+                  <button type="button" class="st-mnav-btn" id="btnHistScrollL" title="Scroll left"><i class="fa-solid fa-chevron-left"></i></button>
+                  <button type="button" class="st-mnav-btn" id="btnHistScrollR" title="Scroll right"><i class="fa-solid fa-chevron-right"></i></button>
+                </div>
+              </div>
+              <div class="st-table-wrap" id="stHistTableWrap" style="max-height:282px;">
+                <table class="st-table st-table-wide">
+                  <thead>${theadHtml}</thead>
+                  <tbody>${tbodyHtml}</tbody>
+                  <tfoot>${tfootHtml}</tfoot>
+                </table>
+              </div>
             </div>
           </div>`;
         body.querySelectorAll('[data-hcat]').forEach(b => b.addEventListener('click', () => openStudioModal({ ...entry, cat: b.getAttribute('data-hcat') }, { replace: true })));
         body.querySelectorAll('[data-hmode]').forEach(b => b.addEventListener('click', () => openStudioModal({ ...entry, mode: b.getAttribute('data-hmode') }, { replace: true })));
+        const hWrap = body.querySelector('#stHistTableWrap');
+        body.querySelector('#btnHistScrollL')?.addEventListener('click', () => hWrap?.scrollBy({ left: -220, behavior: 'smooth' }));
+        body.querySelector('#btnHistScrollR')?.addEventListener('click', () => hWrap?.scrollBy({ left: 220, behavior: 'smooth' }));
+        body.querySelectorAll('tr[data-hper]').forEach(tr => tr.addEventListener('click', () => {
+          const k = tr.getAttribute('data-hper');
+          openStudioModal({ type: 'period', ctx: { kind: mode === 'slab' ? 'hist_slab' : 'hist_year', key: k, label: k } });
+        }));
         requestAnimationFrame(() => {
           const cv = document.getElementById('stModalChartCanvas');
           if (cv && window.Chart) {
