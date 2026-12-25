@@ -876,9 +876,26 @@
   }
 
   // ==========================================================================
-  // MODAL HELPERS & SIMPLE MARKDOWN RENDERER (FOR AI PLAN GENERATOR)
+  // UNIFIED MODAL NAVIGATION ENGINE (BACK / FORWARD / BREADCRUMBS / PREV-NEXT)
   // ==========================================================================
+  const ALL_ABP_MODALS = [
+    'abpMachineModal', 'abpMaterialModal', 'abpValidationModal',
+    'abpWhatIfModal', 'abpAiGenModal', 'abpCategoryModal', 'abpPeriodModal'
+  ];
+  const modalNav = { stack: [], idx: -1 };
+
+  function hideAllModalEls() {
+    ALL_ABP_MODALS.forEach(id => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.classList.remove('open');
+        el.setAttribute('aria-hidden', 'true');
+      }
+    });
+  }
+
   function openAbpModal(id) {
+    hideAllModalEls();
     const el = document.getElementById(id);
     if (!el) return;
     el.classList.add('open');
@@ -886,14 +903,318 @@
     document.body.style.overflow = 'hidden';
   }
 
-  function closeAbpModal(id) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.classList.remove('open');
-    el.setAttribute('aria-hidden', 'true');
-    if (!document.querySelector('.abp-modal-backdrop.open')) {
-      document.body.style.overflow = '';
+  function closeAbpModal() {
+    hideAllModalEls();
+    modalNav.stack = [];
+    modalNav.idx = -1;
+    document.body.style.overflow = '';
+  }
+
+  function modalIdForType(type) {
+    const map = {
+      machine: 'abpMachineModal',
+      material: 'abpMaterialModal',
+      validation: 'abpValidationModal',
+      whatif: 'abpWhatIfModal',
+      aigen: 'abpAiGenModal',
+      category: 'abpCategoryModal',
+      period: 'abpPeriodModal'
+    };
+    return map[type] || '';
+  }
+
+  function shortCatLabel(mode) {
+    if (mode === 'Cap Consumption') return 'FMC (CAP)';
+    if (mode === 'NON-Cap Consumption') return 'Non-Cap';
+    if (mode === 'GET') return 'GET';
+    if (mode === 'NON_CAP_GET') return 'Non-Cap + GET';
+    return 'All Spend';
+  }
+
+  function entryDisplayLabel(e) {
+    if (!e) return '';
+    if (e.type === 'machine') return `Machine ${e.mc}`;
+    if (e.type === 'material') return e.mat;
+    if (e.type === 'category') return shortCatLabel(e.catMode);
+    if (e.type === 'period') return e.ctx?.label || 'Period';
+    if (e.type === 'validation') return e.valTab === 'assumptions' ? 'Future Assumptions' : 'History & Match';
+    if (e.type === 'whatif') return 'What-If Simulator';
+    if (e.type === 'aigen') return 'AI Realistic Plan';
+    return 'Details';
+  }
+
+  function getSiblingContext(entry) {
+    const res = abpState.lastRes || computeAbpEngine();
+    if (!entry) return null;
+
+    if (entry.type === 'machine') {
+      const list = (res.activePlans || []).map(p => p.u.mc);
+      const idx = list.indexOf(entry.mc);
+      if (list.length <= 1 || idx === -1) return null;
+      return {
+        label: 'Machine',
+        posText: `${idx + 1} / ${list.length}`,
+        prev: idx > 0 ? { type: 'machine', mc: list[idx - 1] } : null,
+        next: idx < list.length - 1 ? { type: 'machine', mc: list[idx + 1] } : null
+      };
     }
+
+    if (entry.type === 'material') {
+      const list = (res.procRows?.length ? res.procRows : res.allBomItems || []).map(r => r.material);
+      const idx = list.indexOf(entry.mat);
+      if (list.length <= 1 || idx === -1) return null;
+      return {
+        label: 'Part',
+        posText: `${idx + 1} / ${list.length}`,
+        prev: idx > 0 ? { type: 'material', mat: list[idx - 1] } : null,
+        next: idx < list.length - 1 ? { type: 'material', mat: list[idx + 1] } : null
+      };
+    }
+
+    if (entry.type === 'category') {
+      const cats = ['Cap Consumption', 'NON-Cap Consumption', 'GET', 'NON_CAP_GET', 'ALL'];
+      const idx = cats.indexOf(entry.catMode);
+      return {
+        label: 'Category',
+        posText: `${idx + 1} / ${cats.length}`,
+        prev: idx > 0 ? { type: 'category', catMode: cats[idx - 1] } : null,
+        next: idx < cats.length - 1 ? { type: 'category', catMode: cats[idx + 1] } : null
+      };
+    }
+
+    if (entry.type === 'period' && entry.ctx) {
+      const k = entry.ctx.kind;
+      const horizonLbl = getHorizonLabel();
+      if (k === 'hist_year' || k === 'projected_year') {
+        const nextYrNum = res.yearlyHistory.length ? yearNum(res.yearlyHistory[res.yearlyHistory.length - 1].key) + 1 : 13;
+        const nextLbl = abpState.horizon === 'next_slab' ? 'NEXT SLAB' : `ABP (Y${nextYrNum})`;
+        const list = [
+          ...res.yearlyHistory.map(r => ({ kind: 'hist_year', key: r.key, label: r.key })),
+          { kind: 'projected_year', label: `${nextLbl} (${horizonLbl})` }
+        ];
+        const idx = k === 'projected_year' ? list.length - 1 : list.findIndex(x => x.key === entry.ctx.key);
+        if (idx === -1) return null;
+        return {
+          label: 'Year',
+          posText: `${list[idx].key || nextLbl} (${idx + 1}/${list.length})`,
+          prev: idx > 0 ? { type: 'period', ctx: list[idx - 1] } : null,
+          next: idx < list.length - 1 ? { type: 'period', ctx: list[idx + 1] } : null
+        };
+      }
+      if (k === 'hist_slab' || k === 'projected_slab') {
+        const dominantNext = res.activePlans.length
+          ? Object.entries(res.activePlans.reduce((a, p) => { a[p.nextSlab] = (a[p.nextSlab] || 0) + 1; return a; }, {}))
+            .sort((a, b) => b[1] - a[1])[0][0]
+          : 'NEXT SLAB';
+        const list = [
+          ...res.slabHistory.map(r => ({ kind: 'hist_slab', key: r.key, label: r.key })),
+          { kind: 'projected_slab', label: `${dominantNext} (Plan) — ${horizonLbl}` }
+        ];
+        const idx = k === 'projected_slab' ? list.length - 1 : list.findIndex(x => x.key === entry.ctx.key);
+        if (idx === -1) return null;
+        return {
+          label: 'Slab',
+          posText: `${list[idx].key || 'Next Plan'} (${idx + 1}/${list.length})`,
+          prev: idx > 0 ? { type: 'period', ctx: list[idx - 1] } : null,
+          next: idx < list.length - 1 ? { type: 'period', ctx: list[idx + 1] } : null
+        };
+      }
+      if (k === 'projected_fleet') {
+        const list = (res.fleetSummary || []).map(f => ({ kind: 'projected_fleet', key: f.equipment, label: `${f.equipment} Fleet (${horizonLbl})` }));
+        const idx = list.findIndex(x => x.key === entry.ctx.key);
+        if (idx === -1 || list.length <= 1) return null;
+        return {
+          label: 'Fleet',
+          posText: `${idx + 1} / ${list.length}`,
+          prev: idx > 0 ? { type: 'period', ctx: list[idx - 1] } : null,
+          next: idx < list.length - 1 ? { type: 'period', ctx: list[idx + 1] } : null
+        };
+      }
+    }
+
+    if (entry.type === 'validation') {
+      const isHist = (entry.valTab || 'history') === 'history';
+      return {
+        label: 'Section',
+        posText: isHist ? '1 / 2' : '2 / 2',
+        prev: !isHist ? { type: 'validation', valTab: 'history', btCat: abpState.btCat, btMode: abpState.btMode } : null,
+        next: isHist ? { type: 'validation', valTab: 'assumptions', btCat: abpState.btCat, btMode: abpState.btMode } : null
+      };
+    }
+    return null;
+  }
+
+  function renderModalNavBar(modalId, entry) {
+    const backdrop = document.getElementById(modalId);
+    const modal = backdrop?.querySelector('.abp-modal');
+    const head = modal?.querySelector('.abp-modal-head');
+    if (!modal || !head) return;
+
+    let bar = modal.querySelector('.abp-modal-nav-bar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.className = 'abp-modal-nav-bar';
+      head.insertAdjacentElement('afterend', bar);
+    }
+
+    const canBack = modalNav.idx > 0;
+    const canFwd = modalNav.idx < modalNav.stack.length - 1;
+    const backLbl = canBack ? entryDisplayLabel(modalNav.stack[modalNav.idx - 1]) : '';
+    const fwdLbl = canFwd ? entryDisplayLabel(modalNav.stack[modalNav.idx + 1]) : '';
+
+    // Build compact breadcrumb trail (show ABP Planner + last 3 crumbs up to current idx)
+    const startIdx = Math.max(0, modalNav.idx - 2);
+    const crumbsHtml = [
+      `<button type="button" class="abp-mnav-crumb" data-mnav-close="1" title="Return to main ABP Planner"><i class="fa-solid fa-house" style="font-size:9.5px;"></i> ABP</button>`
+    ];
+    if (startIdx > 0) crumbsHtml.push(`<span>› …</span>`);
+    for (let i = startIdx; i <= modalNav.idx; i++) {
+      const lbl = entryDisplayLabel(modalNav.stack[i]);
+      const isCur = i === modalNav.idx;
+      crumbsHtml.push(`<span>›</span><button type="button" class="abp-mnav-crumb ${isCur ? 'current' : ''}" data-mnav-jump="${i}" ${isCur ? 'disabled' : ''} title="${esc(lbl)}">${esc(lbl)}</button>`);
+    }
+
+    const sib = getSiblingContext(entry);
+    const centerHtml = sib ? `
+      <div class="abp-mnav-center">
+        <button type="button" class="abp-mnav-btn" data-mnav-sib="prev" ${sib.prev ? '' : 'disabled'} title="Previous ${esc(sib.label)} ([)">
+          <i class="fa-solid fa-chevron-left"></i> Prev ${esc(sib.label)}
+        </button>
+        <span class="abp-mnav-pos">${esc(sib.posText)}</span>
+        <button type="button" class="abp-mnav-btn" data-mnav-sib="next" ${sib.next ? '' : 'disabled'} title="Next ${esc(sib.label)} (])">
+          Next ${esc(sib.label)} <i class="fa-solid fa-chevron-right"></i>
+        </button>
+      </div>
+    ` : '';
+
+    const quickItems = [
+      { type: 'category', icon: 'fa-chart-pie', label: 'FMC/GET', entry: { type: 'category', catMode: 'Cap Consumption' } },
+      { type: 'validation', icon: 'fa-chart-area', label: 'History', entry: { type: 'validation', valTab: 'history', btCat: abpState.btCat, btMode: abpState.btMode } },
+      { type: 'whatif', icon: 'fa-sliders', label: 'What-If', entry: { type: 'whatif' } },
+      { type: 'aigen', icon: 'fa-wand-magic-sparkles', label: 'AI Plan', entry: { type: 'aigen' } }
+    ];
+
+    bar.innerHTML = `
+      <div class="abp-mnav-left">
+        <button type="button" class="abp-mnav-btn" data-mnav-dir="back" ${canBack ? '' : 'disabled'} title="${canBack ? 'Back to ' + esc(backLbl) + ' (Alt+←)' : 'No previous view'}">
+          <i class="fa-solid fa-arrow-left"></i> Back
+        </button>
+        <button type="button" class="abp-mnav-btn" data-mnav-dir="fwd" ${canFwd ? '' : 'disabled'} title="${canFwd ? 'Forward to ' + esc(fwdLbl) + ' (Alt+→)' : 'No forward view'}">
+          Forward <i class="fa-solid fa-arrow-right"></i>
+        </button>
+        <div class="abp-mnav-crumbs">${crumbsHtml.join('')}</div>
+      </div>
+      ${centerHtml}
+      <div class="abp-mnav-right">
+        ${quickItems.map(q => `
+          <button type="button" class="abp-mnav-btn ${entry.type === q.type ? 'active' : ''}" data-mnav-quick="${q.type}" title="Switch to ${q.label}">
+            <i class="fa-solid ${q.icon}"></i> ${q.label}
+          </button>
+        `).join('')}
+      </div>
+    `;
+
+    bar.querySelector('[data-mnav-dir="back"]')?.addEventListener('click', modalNavBack);
+    bar.querySelector('[data-mnav-dir="fwd"]')?.addEventListener('click', modalNavForward);
+    bar.querySelector('[data-mnav-close="1"]')?.addEventListener('click', closeAbpModal);
+    bar.querySelectorAll('[data-mnav-jump]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const targetIdx = Number(btn.getAttribute('data-mnav-jump'));
+        if (Number.isFinite(targetIdx) && targetIdx >= 0 && targetIdx < modalNav.stack.length && targetIdx !== modalNav.idx) {
+          modalNav.idx = targetIdx;
+          renderModalEntry(modalNav.stack[modalNav.idx]);
+        }
+      });
+    });
+    if (sib) {
+      bar.querySelector('[data-mnav-sib="prev"]')?.addEventListener('click', () => { if (sib.prev) navigateModal(sib.prev, { replace: true }); });
+      bar.querySelector('[data-mnav-sib="next"]')?.addEventListener('click', () => { if (sib.next) navigateModal(sib.next, { replace: true }); });
+    }
+    bar.querySelectorAll('[data-mnav-quick]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const t = btn.getAttribute('data-mnav-quick');
+        const q = quickItems.find(x => x.type === t);
+        if (q && entry.type !== q.type) navigateModal(q.entry);
+      });
+    });
+  }
+
+  function modalNavBack() {
+    if (modalNav.idx > 0) {
+      modalNav.idx -= 1;
+      renderModalEntry(modalNav.stack[modalNav.idx]);
+    }
+  }
+
+  function modalNavForward() {
+    if (modalNav.idx < modalNav.stack.length - 1) {
+      modalNav.idx += 1;
+      renderModalEntry(modalNav.stack[modalNav.idx]);
+    }
+  }
+
+  function navigateModal(entry, opts = {}) {
+    if (!entry || !entry.type) return;
+    if (opts.replace && modalNav.idx >= 0) {
+      modalNav.stack[modalNav.idx] = entry;
+    } else if (!opts.fromHistory) {
+      const anyOpen = ALL_ABP_MODALS.some(id => document.getElementById(id)?.classList.contains('open'));
+      if (!anyOpen || modalNav.idx < 0) {
+        modalNav.stack = [entry];
+        modalNav.idx = 0;
+      } else {
+        modalNav.stack = modalNav.stack.slice(0, modalNav.idx + 1);
+        modalNav.stack.push(entry);
+        if (modalNav.stack.length > 25) modalNav.stack.shift();
+        modalNav.idx = modalNav.stack.length - 1;
+      }
+    }
+    renderModalEntry(entry);
+  }
+
+  function renderModalEntry(entry) {
+    if (!entry) return;
+    if (entry.type === 'machine') {
+      renderMachineModalContent(entry.mc);
+      openAbpModal('abpMachineModal');
+    } else if (entry.type === 'material') {
+      renderMaterialModalContent(entry.mat);
+      openAbpModal('abpMaterialModal');
+    } else if (entry.type === 'category') {
+      abpState.catModalType = entry.catMode || 'Cap Consumption';
+      abpState.catModalMc = 'ALL';
+      abpState.catModalSlab = 'ALL';
+      document.querySelectorAll('#abpCatModalPills .seg-btn').forEach(b =>
+        b.classList.toggle('active', b.getAttribute('data-abpcatm') === abpState.catModalType)
+      );
+      openAbpModal('abpCategoryModal');
+      renderCategoryModal();
+    } else if (entry.type === 'period') {
+      abpState.periodModalCtx = entry.ctx;
+      abpState.periodModalCat = entry.catFilter || 'ALL';
+      document.querySelectorAll('#abpPerCatPills .seg-btn').forEach(b =>
+        b.classList.toggle('active', b.getAttribute('data-abppercat') === abpState.periodModalCat)
+      );
+      openAbpModal('abpPeriodModal');
+      renderPeriodModal();
+    } else if (entry.type === 'validation') {
+      abpState.valTab = entry.valTab || 'history';
+      if (entry.btCat) abpState.btCat = entry.btCat;
+      if (entry.btMode) abpState.btMode = entry.btMode;
+      document.querySelectorAll('#abpValViewTabs .seg-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-abpvaltab') === abpState.valTab));
+      document.querySelectorAll('#abpBtCatPills .seg-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-abpbtcat') === abpState.btCat));
+      document.querySelectorAll('#abpBacktestPills .seg-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-abpbt') === abpState.btMode));
+      openAbpModal('abpValidationModal');
+      renderAbpBacktestTab(abpState.lastRes || computeAbpEngine());
+      requestAnimationFrame(() => abpState.charts.backtest?.resize?.());
+    } else if (entry.type === 'whatif') {
+      openAbpModal('abpWhatIfModal');
+    } else if (entry.type === 'aigen') {
+      renderAiGenScopeStrip();
+      openAbpModal('abpAiGenModal');
+    }
+    const mid = modalIdForType(entry.type);
+    if (mid) renderModalNavBar(mid, entry);
   }
 
   function renderAiMarkdown(md) {
@@ -1468,6 +1789,10 @@
   }
 
   function openMachineModal(mc) {
+    navigateModal({ type: 'machine', mc });
+  }
+
+  function renderMachineModalContent(mc) {
     abpState.activeModalMc = mc;
     const mRes = computeSingleMachineRes(mc);
     const plan = mRes.machinePlans.find(p => p.u.mc === mc);
@@ -1508,7 +1833,7 @@
           <span style="font-size:11px; font-weight:700; color:var(--text-muted);">Slab Split:</span> ${segBadges}
         </div>
         <div style="font-size:12.5px; font-weight:800; margin-bottom:6px; color:var(--text-primary);">
-          Planned Spares &amp; Materials for ${esc(mc)} (${parts.length} Items • Net Order: ${fmtCur(mRes.procSummary.allNetOrderCost)})
+          Planned Spares &amp; Materials for ${esc(mc)} (${parts.length} Items • Net Order: ${fmtCur(mRes.procSummary.allNetOrderCost)}) — <span style="font-weight:500;font-size:11px;color:var(--text-muted);">Click any material to inspect lifecycle</span>
         </div>
         <div class="table-box" style="max-height:340px; overflow:auto;">
           <table class="clean-table pl-compact-table">
@@ -1529,7 +1854,7 @@
               ${parts.slice(0, 100).map(r => {
                 const actCls = r.action === 'ORDER NOW' ? 'pl-act-order' : (r.action === 'VERIFY STOCK' ? 'pl-act-verify' : 'badge-green');
                 return `
-                  <tr>
+                  <tr class="clickable" data-mc-openmat="${esc(r.material)}" title="Click to inspect ${esc(r.material)} lifecycle & VMI">
                     <td>
                       <strong style="color:var(--brand-blue);">${esc(r.material)}</strong>
                       ${r.umcNo ? `<span style="font-size:9.5px;color:#059669;font-weight:700;margin-left:5px;">UMC: ${esc(r.umcNo)}</span>` : ''}
@@ -1550,14 +1875,20 @@
           </table>
         </div>
       `;
+      bodyEl.querySelectorAll('tr[data-mc-openmat]').forEach(tr => {
+        tr.addEventListener('click', () => openMaterialModal(tr.getAttribute('data-mc-openmat')));
+      });
     }
-    openAbpModal('abpMachineModal');
   }
 
   // ==========================================================================
   // POP-UP 2: MATERIAL LIFECYCLE, VMI & MACHINE DEMAND
   // ==========================================================================
   function openMaterialModal(matCode) {
+    navigateModal({ type: 'material', mat: matCode });
+  }
+
+  function renderMaterialModalContent(matCode) {
     const res = abpState.lastRes;
     const item = res?.allBomItems?.find(r => r.material === matCode) || res?.procRows?.find(r => r.material === matCode);
     if (!item) return;
@@ -1570,7 +1901,7 @@
     const bodyEl = document.getElementById('abpMatModalBody');
     if (bodyEl) {
       const actCls = item.action === 'ORDER NOW' ? 'pl-act-order' : (item.action === 'VERIFY STOCK' ? 'pl-act-verify' : 'badge-green');
-      const mcRows = (ml?.machines || []).filter(m => item.targetUnitsList.includes(m.mc) || true).slice(0, 12);
+      const mcRows = (ml?.machines || []).slice(0, 12);
       bodyEl.innerHTML = `
         <div class="abp-modal-kpi-strip">
           <div class="abp-modal-kpi">
@@ -1590,9 +1921,9 @@
           </div>
         </div>
         <div style="margin-bottom:10px; font-size:12px;">
-          <strong>Required by ${item.unitsCount} Machine(s) in this ABP:</strong>
+          <strong>Required by ${item.unitsCount} Machine(s) in this ABP</strong> <span style="font-size:11px;color:var(--text-muted);">(click any machine to inspect its plan):</span>
           <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:5px;">
-            ${item.targetUnitsList.map(mc => `<span class="badge badge-blue">${esc(mc)}</span>`).join('')}
+            ${item.targetUnitsList.map(mc => `<button type="button" class="abp-drill-chip" data-mat-openmc="${esc(mc)}">${esc(mc)} ↗</button>`).join('')}
           </div>
         </div>
         <div style="font-size:11.5px; color:var(--text-secondary); margin-bottom:10px;">
@@ -1601,7 +1932,7 @@
           <strong>Forecast Basis:</strong> ${esc(item.basis)}
         </div>
         ${mcRows.length ? `
-          <div style="font-size:12px; font-weight:800; margin-bottom:6px;">Historical Machine-Wise Lifecycle Performance</div>
+          <div style="font-size:12px; font-weight:800; margin-bottom:6px;">Historical Machine-Wise Lifecycle Performance (click any row to inspect machine)</div>
           <div class="table-box" style="max-height:220px; overflow:auto;">
             <table class="clean-table pl-compact-table">
               <thead>
@@ -1609,8 +1940,8 @@
               </thead>
               <tbody>
                 ${mcRows.map(m => `
-                  <tr>
-                    <td><strong>${esc(m.mc)}</strong></td>
+                  <tr class="clickable" data-mat-openmc="${esc(m.mc)}">
+                    <td><strong style="color:var(--brand-blue);">${esc(m.mc)}</strong></td>
                     <td>${esc(m.equipment)}</td>
                     <td class="num">${m.avg_life_hmr ? `${fmtNum(Math.round(m.avg_life_hmr))}h` : '—'}</td>
                     <td class="num">${m.avg_life_days ? `${fmtNum(Math.round(m.avg_life_days))}d` : '—'}</td>
@@ -1623,14 +1954,16 @@
           </div>
         ` : ''}
       `;
+      bodyEl.querySelectorAll('[data-mat-openmc]').forEach(el => {
+        el.addEventListener('click', () => openMachineModal(el.getAttribute('data-mat-openmc')));
+      });
     }
-    openAbpModal('abpMaterialModal');
   }
 
   // ==========================================================================
   // POP-UP 5: AI REALISTIC ABP PLAN GENERATOR (LIVE GEMINI + LOCAL FALLBACK)
   // ==========================================================================
-  function openAiGenModal() {
+  function renderAiGenScopeStrip() {
     const res = abpState.lastRes || computeAbpEngine();
     const strip = document.getElementById('abpAiScopeStrip');
     if (strip) {
@@ -1643,7 +1976,10 @@
         <span class="abp-micro-pill danger">ORDER NOW: <strong>${fmtNum(res.procSummary.allOrderNowCount)} Parts (${fmtCur(res.procSummary.allNetOrderCost)})</strong></span>
       `;
     }
-    openAbpModal('abpAiGenModal');
+  }
+
+  function openAiGenModal() {
+    navigateModal({ type: 'aigen' });
   }
 
   function buildLocalRealisticPlan(res, stance, customGoal) {
@@ -1976,14 +2312,7 @@ IMPORTANT FORMAT INSTRUCTION: Output clean, well-structured Markdown headings an
   }
 
   function openCategoryModal(catMode = 'Cap Consumption') {
-    abpState.catModalType = catMode;
-    abpState.catModalMc = 'ALL';
-    abpState.catModalSlab = 'ALL';
-    document.querySelectorAll('#abpCatModalPills .seg-btn').forEach(b =>
-      b.classList.toggle('active', b.getAttribute('data-abpcatm') === catMode)
-    );
-    openAbpModal('abpCategoryModal');
-    renderCategoryModal();
+    navigateModal({ type: 'category', catMode });
   }
 
   function renderCategoryModal() {
@@ -2216,13 +2545,7 @@ IMPORTANT FORMAT INSTRUCTION: Output clean, well-structured Markdown headings an
   // POP-UP 7: INTERACTIVE GRAPH BAR DRILL-DOWN (YEAR / SLAB / FLEET — HIST OR PROJ)
   // ==========================================================================
   function openPeriodModal(ctx) {
-    abpState.periodModalCtx = ctx;
-    abpState.periodModalCat = 'ALL';
-    document.querySelectorAll('#abpPerCatPills .seg-btn').forEach(b =>
-      b.classList.toggle('active', b.getAttribute('data-abppercat') === 'ALL')
-    );
-    renderPeriodModal();
-    openAbpModal('abpPeriodModal');
+    navigateModal({ type: 'period', ctx, catFilter: 'ALL' });
   }
 
   function renderPeriodModal() {
@@ -2351,7 +2674,7 @@ IMPORTANT FORMAT INSTRUCTION: Output clean, well-structured Markdown headings an
           </table>
         </div>
       `;
-      bodyEl.querySelectorAll('tr[data-permc]').forEach(tr => tr.addEventListener('click', () => { closeAbpModal('abpPeriodModal'); openMachineModal(tr.getAttribute('data-permc')); }));
+      bodyEl.querySelectorAll('tr[data-permc]').forEach(tr => tr.addEventListener('click', () => openMachineModal(tr.getAttribute('data-permc'))));
       bodyEl.querySelectorAll('tr[data-permat]').forEach(tr => tr.addEventListener('click', () => openMaterialModal(tr.getAttribute('data-permat'))));
       return;
     }
@@ -2757,23 +3080,19 @@ IMPORTANT FORMAT INSTRUCTION: Output clean, well-structured Markdown headings an
     document.getElementById('abpProcDriver')?.addEventListener('change', (e) => { abpState.procDriver = e.target.value; render(); });
     document.getElementById('abpProcSearch')?.addEventListener('input', (e) => { abpState.procSearch = e.target.value.trim(); render(); });
 
-    // Pop-Up Triggers
+    // Pop-Up Triggers (all routed through unified modalNav stack!)
     document.getElementById('btnOpenAbpValidation')?.addEventListener('click', () => {
-      openAbpModal('abpValidationModal');
-      renderAbpBacktestTab(abpState.lastRes || computeAbpEngine());
-      requestAnimationFrame(() => { abpState.charts.backtest?.resize?.(); });
+      navigateModal({ type: 'validation', valTab: abpState.valTab || 'history', btCat: abpState.btCat, btMode: abpState.btMode });
     });
-    document.getElementById('btnOpenAbpWhatIf')?.addEventListener('click', () => openAbpModal('abpWhatIfModal'));
-    document.getElementById('abpLiveAssumptionChip')?.addEventListener('click', () => openAbpModal('abpWhatIfModal'));
+    document.getElementById('btnOpenAbpWhatIf')?.addEventListener('click', () => navigateModal({ type: 'whatif' }));
+    document.getElementById('abpLiveAssumptionChip')?.addEventListener('click', () => navigateModal({ type: 'whatif' }));
     document.getElementById('btnOpenAbpAiGen')?.addEventListener('click', openAiGenModal);
 
     // Backtest Year/Slab, Category & Future Assumptions toggles inside Validation Pop-Up
     document.querySelectorAll('#abpValViewTabs .seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        abpState.valTab = btn.getAttribute('data-abpvaltab') || 'history';
-        document.querySelectorAll('#abpValViewTabs .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
-        renderAbpBacktestTab(abpState.lastRes || computeAbpEngine());
-        if (abpState.valTab === 'history') requestAnimationFrame(() => abpState.charts.backtest?.resize?.());
+        const vt = btn.getAttribute('data-abpvaltab') || 'history';
+        navigateModal({ type: 'validation', valTab: vt, btCat: abpState.btCat, btMode: abpState.btMode }, { replace: true });
       });
     });
     document.querySelectorAll('#abpBtCatPills .seg-btn').forEach(btn => {
@@ -2791,14 +3110,11 @@ IMPORTANT FORMAT INSTRUCTION: Output clean, well-structured Markdown headings an
       });
     });
 
-    // Category Breakdown Modal switcher pills
+    // Category Breakdown Modal switcher pills (update current modalNav entry cleanly)
     document.querySelectorAll('#abpCatModalPills .seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        abpState.catModalType = btn.getAttribute('data-abpcatm') || 'Cap Consumption';
-        abpState.catModalMc = 'ALL';
-        abpState.catModalSlab = 'ALL';
-        document.querySelectorAll('#abpCatModalPills .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
-        renderCategoryModal();
+        const cm = btn.getAttribute('data-abpcatm') || 'Cap Consumption';
+        navigateModal({ type: 'category', catMode: cm }, { replace: true });
       });
     });
 
@@ -2815,7 +3131,7 @@ IMPORTANT FORMAT INSTRUCTION: Output clean, well-structured Markdown headings an
     document.getElementById('btnAbpMcFocus')?.addEventListener('click', () => {
       if (abpState.activeModalMc) {
         abpState.mc = abpState.activeModalMc;
-        closeAbpModal('abpMachineModal');
+        closeAbpModal();
         render();
       }
     });
@@ -2829,7 +3145,7 @@ IMPORTANT FORMAT INSTRUCTION: Output clean, well-structured Markdown headings an
     // Material Pop-Up Action -> Jump to Part Life Explorer
     document.getElementById('btnAbpMatOpenLife')?.addEventListener('click', () => {
       if (abpState.activeModalMat && window.KIM_PART_LIFE) {
-        closeAbpModal('abpMaterialModal');
+        closeAbpModal();
         window.KIM_PART_LIFE.openMaterial(abpState.activeModalMat, 'forecast');
       }
     });
@@ -2848,18 +3164,34 @@ IMPORTANT FORMAT INSTRUCTION: Output clean, well-structured Markdown headings an
     // Main Multi-Sheet Excel Export Button
     document.getElementById('btnExportAbpExcel')?.addEventListener('click', () => exportAbpExcelWorkbook(null, null, Boolean(abpState.lastAiPlanText)));
 
-    // Modal Close Buttons, Backdrop Click & Esc Key
+    // Modal Close Buttons, Backdrop Click & Keyboard Navigation (Esc, Alt+Left/Right, [ / ])
     document.querySelectorAll('[data-close-modal]').forEach(btn => {
-      btn.addEventListener('click', () => closeAbpModal(btn.getAttribute('data-close-modal')));
+      btn.addEventListener('click', () => closeAbpModal());
     });
     document.querySelectorAll('.abp-modal-backdrop').forEach(bd => {
       bd.addEventListener('click', (e) => {
-        if (e.target === bd) closeAbpModal(bd.id);
+        if (e.target === bd) closeAbpModal();
       });
     });
     window.addEventListener('keydown', (e) => {
+      if (modalNav.idx < 0) return;
+      const tag = (e.target?.tagName || '').toLowerCase();
       if (e.key === 'Escape') {
-        document.querySelectorAll('.abp-modal-backdrop.open').forEach(bd => closeAbpModal(bd.id));
+        closeAbpModal();
+      } else if (e.altKey && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        modalNavBack();
+      } else if (e.altKey && e.key === 'ArrowRight') {
+        e.preventDefault();
+        modalNavForward();
+      } else if (tag !== 'input' && tag !== 'textarea' && tag !== 'select') {
+        if (e.key === '[') {
+          const sib = getSiblingContext(modalNav.stack[modalNav.idx]);
+          if (sib?.prev) navigateModal(sib.prev, { replace: true });
+        } else if (e.key === ']') {
+          const sib = getSiblingContext(modalNav.stack[modalNav.idx]);
+          if (sib?.next) navigateModal(sib.next, { replace: true });
+        }
       }
     });
   }

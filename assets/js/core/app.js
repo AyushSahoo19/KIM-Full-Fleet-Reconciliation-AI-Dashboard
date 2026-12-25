@@ -130,9 +130,47 @@
       .replace(/"/g, '&quot;');
   }
 
-  // ==================== VIEW NAVIGATION ====================
-  function switchView(viewId) {
+  // ==================== VIEW NAVIGATION (WITH BACK / FORWARD HISTORY) ====================
+  const VIEW_LABELS = {
+    'overview': 'Overview',
+    'analytics': 'Slab & Year',
+    'part-life-explorer': 'Part Life',
+    'fleet-consumption': 'Fleet Consumption',
+    'forecast': 'ABP Planner',
+    'decomposition': 'Decomposition',
+    'fleet': 'Fleet & VMI',
+    'planner': 'AI Trend Planner',
+    'material-life': 'Material Life',
+    'ai-chat': 'AI Chat',
+    'all': 'Full Report'
+  };
+  const viewHistory = ['overview'];
+  let viewHistoryIdx = 0;
+
+  function syncTabHistoryButtons() {
+    const backBtn = document.getElementById('btnTabBack');
+    const fwdBtn = document.getElementById('btnTabForward');
+    if (backBtn) {
+      const canBack = viewHistoryIdx > 0;
+      backBtn.disabled = !canBack;
+      backBtn.title = canBack ? `Back to ${VIEW_LABELS[viewHistory[viewHistoryIdx - 1]] || viewHistory[viewHistoryIdx - 1]}` : 'No previous tab';
+    }
+    if (fwdBtn) {
+      const canFwd = viewHistoryIdx < viewHistory.length - 1;
+      fwdBtn.disabled = !canFwd;
+      fwdBtn.title = canFwd ? `Forward to ${VIEW_LABELS[viewHistory[viewHistoryIdx + 1]] || viewHistory[viewHistoryIdx + 1]}` : 'No forward tab';
+    }
+  }
+
+  function switchView(viewId, fromHistory = false) {
+    if (!fromHistory && viewHistory[viewHistoryIdx] !== viewId) {
+      viewHistory.splice(viewHistoryIdx + 1);
+      viewHistory.push(viewId);
+      if (viewHistory.length > 30) viewHistory.shift();
+      viewHistoryIdx = viewHistory.length - 1;
+    }
     state.activeView = viewId;
+    syncTabHistoryButtons();
 
     document.querySelectorAll('#workspaceNav .tab-btn').forEach(btn => {
       btn.classList.toggle('active', btn.getAttribute('data-view') === viewId);
@@ -3594,6 +3632,19 @@
   window.addEventListener('DOMContentLoaded', () => {
     initSlicers();
     bindEvents();
+    document.getElementById('btnTabBack')?.addEventListener('click', () => {
+      if (viewHistoryIdx > 0) {
+        viewHistoryIdx -= 1;
+        switchView(viewHistory[viewHistoryIdx], true);
+      }
+    });
+    document.getElementById('btnTabForward')?.addEventListener('click', () => {
+      if (viewHistoryIdx < viewHistory.length - 1) {
+        viewHistoryIdx += 1;
+        switchView(viewHistory[viewHistoryIdx], true);
+      }
+    });
+    syncTabHistoryButtons();
     renderDashboard();
     syncHeaderHeightVar();
     window.addEventListener('resize', syncHeaderHeightVar);

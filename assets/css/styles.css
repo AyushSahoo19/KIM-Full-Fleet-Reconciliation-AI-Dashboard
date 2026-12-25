@@ -3581,3 +3581,159 @@ body.dark-mode .fc-subtab-btn:hover {
   border: 1px solid rgba(29, 111, 242, 0.25);
   cursor: pointer;
 }
+
+/* ============================================================================
+   GLOBAL TAB HISTORY + UNIFIED POP-UP / DRAWER NAVIGATION BAR
+   ============================================================================ */
+.subnav-hist-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-right: 6px;
+  margin-right: 2px;
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
+  flex-shrink: 0;
+}
+
+.subnav-hist-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font-size: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.subnav-hist-btn:hover:not(:disabled) {
+  background: rgba(59, 130, 246, 0.28);
+  border-color: rgba(96, 165, 250, 0.5);
+  color: #ffffff;
+}
+
+.subnav-hist-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+/* Unified Modal Navigation Ribbon (Back / Forward / Breadcrumb / Prev-Next Stepper / Quick Jumps) */
+.abp-modal-nav-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 16px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-light);
+  flex-shrink: 0;
+}
+
+.abp-mnav-left,
+.abp-mnav-center,
+.abp-mnav-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.abp-mnav-btn {
+  height: 27px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border-med);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  white-space: nowrap;
+}
+
+.abp-mnav-btn:hover:not(:disabled) {
+  border-color: var(--brand-blue);
+  background: var(--brand-blue-soft);
+  color: var(--brand-blue);
+}
+
+.abp-mnav-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+.abp-mnav-btn.active {
+  background: var(--brand-blue);
+  border-color: var(--brand-blue);
+  color: #ffffff;
+}
+
+.abp-mnav-crumbs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-left: 4px;
+}
+
+.abp-mnav-crumb {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 5px;
+  border-radius: 5px;
+  cursor: pointer;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.abp-mnav-crumb:hover {
+  background: var(--bg-subtle);
+  color: var(--brand-blue);
+}
+
+.abp-mnav-crumb.current {
+  color: var(--brand-blue);
+  font-weight: 800;
+  cursor: default;
+  background: var(--brand-blue-soft);
+}
+
+.abp-mnav-pos {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  white-space: nowrap;
+}
+
+/* Slide-Over Drawer Prev/Next Stepper Strip */
+.drawer-step-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 16px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-light);
+  flex-shrink: 0;
+}

@@ -1616,6 +1616,33 @@
       subEl.textContent = `${rows.length} of ${catItemsAll.length} materials shown • Scope: ${fTag} (${cTag}) • Metric: ${isHmr ? 'Hours (HMR)' : 'Days'}`;
     }
 
+    // Render Prev/Next Category Navigation Bar inside #mlCatDrawer
+    const mlDr = document.getElementById('mlCatDrawer');
+    const mlHdr = mlDr?.querySelector('.ml-cd-header');
+    if (mlDr && mlHdr) {
+      let stepBar = mlDr.querySelector('.drawer-step-bar');
+      if (!stepBar) {
+        stepBar = document.createElement('div');
+        stepBar.className = 'drawer-step-bar';
+        mlHdr.insertAdjacentElement('afterend', stepBar);
+      }
+      const allCats = Array.from(new Set((getData().materialLife || []).map(m => m.material_category || 'General & Other Spares').filter(Boolean))).sort();
+      const cIdx = allCats.indexOf(mlState.cdCategory);
+      const prevCat = cIdx > 0 ? allCats[cIdx - 1] : null;
+      const nextCat = cIdx >= 0 && cIdx < allCats.length - 1 ? allCats[cIdx + 1] : null;
+      stepBar.innerHTML = `
+        <div class="abp-mnav-left">
+          <button type="button" class="abp-mnav-btn" id="btnMlPrevCat" ${prevCat ? '' : 'disabled'}><i class="fa-solid fa-chevron-left"></i> ${prevCat ? esc(prevCat) : 'Prev Category'}</button>
+          <span class="abp-mnav-pos">${cIdx >= 0 ? cIdx + 1 : 1} / ${Math.max(1, allCats.length)}</span>
+          <button type="button" class="abp-mnav-btn" id="btnMlNextCat" ${nextCat ? '' : 'disabled'}>${nextCat ? esc(nextCat) : 'Next Category'} <i class="fa-solid fa-chevron-right"></i></button>
+        </div>
+        <button type="button" class="abp-mnav-btn" id="btnMlCloseStep"><i class="fa-solid fa-arrow-left"></i> Back to Material Life</button>
+      `;
+      stepBar.querySelector('#btnMlPrevCat')?.addEventListener('click', () => { if (prevCat) openCategoryDrawer(prevCat); });
+      stepBar.querySelector('#btnMlNextCat')?.addEventListener('click', () => { if (nextCat) openCategoryDrawer(nextCat); });
+      stepBar.querySelector('#btnMlCloseStep')?.addEventListener('click', closeCategoryDrawer);
+    }
+
     const vals = rows.map(getVal).filter(v => v > 0).sort((a, b) => a - b);
     const catAvgVal = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
     const catMedVal = vals.length ? vals[Math.floor(vals.length / 2)] : 0;

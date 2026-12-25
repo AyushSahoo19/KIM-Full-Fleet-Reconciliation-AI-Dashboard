@@ -10,8 +10,8 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=13.1" />
-  <link rel="stylesheet" href="assets/css/chatbot.css?v=13.1" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=13.3" />
+  <link rel="stylesheet" href="assets/css/chatbot.css?v=13.3" />
 </head>
 <body>
 
@@ -57,6 +57,14 @@
 
     <!-- Clean 5-Tab Workspace Navigation (Zero Horizontal Scroll) -->
     <nav class="subnav">
+      <div class="subnav-hist-btns" aria-label="Tab History Navigation">
+        <button class="subnav-hist-btn" id="btnTabBack" type="button" title="Previous Tab" disabled>
+          <i class="fa-solid fa-chevron-left"></i>
+        </button>
+        <button class="subnav-hist-btn" id="btnTabForward" type="button" title="Next Tab" disabled>
+          <i class="fa-solid fa-chevron-right"></i>
+        </button>
+      </div>
       <div class="tab-group" id="workspaceNav">
         <button class="tab-btn active" data-view="overview" title="Executive Overview">
           <i class="fa-solid fa-chart-pie"></i> Overview
@@ -3058,14 +3066,14 @@
     </div>
   </aside>
 
-  <script src="data/dashboard_data.js?v=13.1"></script>
-  <script src="assets/js/core/app.js?v=13.1"></script>
-  <script src="assets/js/ai/ai_trend_planner.js?v=13.1"></script>
-  <script src="assets/js/ai/material_life_tracker.js?v=13.1"></script>
-  <script src="assets/js/ai/fleet_material_consumption.js?v=13.1"></script>
-  <script src="assets/js/ai/part_life_explorer.js?v=13.1"></script>
-  <script src="assets/js/ai/abp_forecast_engine.js?v=13.2"></script>
-  <script src="assets/js/ai/recon_query_engine.js?v=13.1"></script>
-  <script src="assets/js/ai/chatbot.js?v=13.1"></script>
+  <script src="data/dashboard_data.js?v=13.3"></script>
+  <script src="assets/js/core/app.js?v=13.3"></script>
+  <script src="assets/js/ai/ai_trend_planner.js?v=13.3"></script>
+  <script src="assets/js/ai/material_life_tracker.js?v=13.5"></script>
+  <script src="assets/js/ai/fleet_material_consumption.js?v=13.5"></script>
+  <script src="assets/js/ai/part_life_explorer.js?v=13.3"></script>
+  <script src="assets/js/ai/abp_forecast_engine.js?v=13.3"></script>
+  <script src="assets/js/ai/recon_query_engine.js?v=13.3"></script>
+  <script src="assets/js/ai/chatbot.js?v=13.3"></script>
 </body>
 </html>

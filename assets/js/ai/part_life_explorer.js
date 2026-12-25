@@ -951,6 +951,13 @@
     pleState.material = materialCode;
     pleState.sourceView = fromView || 'analytics';
     pleState.searchText = '';
+    const backBtn = document.getElementById('btnPleBackToAnalytics');
+    if (backBtn) {
+      const labelMap = { forecast: 'ABP Planner', analytics: 'Slab & Year', 'fleet-consumption': 'Fleet Consumption', 'material-life': 'Material Life', overview: 'Overview' };
+      const lbl = labelMap[pleState.sourceView] || 'Back';
+      backBtn.innerHTML = `<i class="fa-solid fa-arrow-left"></i> ${lbl}`;
+      backBtn.title = `Return to ${lbl}`;
+    }
     const inp = document.getElementById('pleSearchInput');
     if (inp) inp.value = '';
     if (typeof window.__switchView === 'function') {

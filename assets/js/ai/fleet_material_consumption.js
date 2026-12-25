@@ -1365,6 +1365,48 @@
         : `${fmtNum(slabLinesRaw.length)} PO lines in ${fcState.sdSlab} • Switch tabs for Sub-Category Materials, Benchmarks & Slab-by-Slab Life`;
     }
 
+    // Render Prev/Next Slab & Tab Navigation Bar inside #fcDrawer
+    const fcDr = document.getElementById('fcDrawer');
+    const fcHdr = fcDr?.querySelector('.ml-cd-header');
+    if (fcDr && fcHdr) {
+      let stepBar = fcDr.querySelector('.drawer-step-bar');
+      if (!stepBar) {
+        stepBar = document.createElement('div');
+        stepBar.className = 'drawer-step-bar';
+        fcHdr.insertAdjacentElement('afterend', stepBar);
+      }
+      const sIdx = availSlabs.indexOf(fcState.sdSlab);
+      const prevSlab = sIdx > 0 ? availSlabs[sIdx - 1] : null;
+      const nextSlab = sIdx >= 0 && sIdx < availSlabs.length - 1 ? availSlabs[sIdx + 1] : null;
+      const tabOrder = ['subcat', 'benchmark', 'mat-slabs'];
+      const tIdx = tabOrder.indexOf(fcState.sdTab);
+      const prevTab = tIdx > 0 ? tabOrder[tIdx - 1] : null;
+      const nextTab = tIdx >= 0 && tIdx < tabOrder.length - 1 ? tabOrder[tIdx + 1] : null;
+
+      stepBar.innerHTML = `
+        <div class="abp-mnav-left">
+          <button type="button" class="abp-mnav-btn" id="btnFcPrevSlab" ${prevSlab ? '' : 'disabled'}><i class="fa-solid fa-chevron-left"></i> ${prevSlab ? esc(prevSlab) : 'Prev Slab'}</button>
+          <span class="abp-mnav-pos">${esc(fcState.sdSlab)} (${sIdx >= 0 ? sIdx + 1 : 1}/${Math.max(1, availSlabs.length)})</span>
+          <button type="button" class="abp-mnav-btn" id="btnFcNextSlab" ${nextSlab ? '' : 'disabled'}>${nextSlab ? esc(nextSlab) : 'Next Slab'} <i class="fa-solid fa-chevron-right"></i></button>
+        </div>
+        <div class="abp-mnav-right">
+          <button type="button" class="abp-mnav-btn" id="btnFcPrevTab" ${prevTab ? '' : 'disabled'}><i class="fa-solid fa-arrow-left"></i> Prev View</button>
+          <button type="button" class="abp-mnav-btn" id="btnFcNextTab" ${nextTab ? '' : 'disabled'}>Next View <i class="fa-solid fa-arrow-right"></i></button>
+        </div>
+      `;
+      stepBar.querySelector('#btnFcPrevSlab')?.addEventListener('click', () => { if (prevSlab) openSlabDrawer(fcState.sdFleet, fcState.sdMc, prevSlab); });
+      stepBar.querySelector('#btnFcNextSlab')?.addEventListener('click', () => { if (nextSlab) openSlabDrawer(fcState.sdFleet, fcState.sdMc, nextSlab); });
+      const switchDrawerTab = (t) => {
+        if (!t) return;
+        fcState.sdTab = t;
+        document.querySelectorAll('#fcSdTabs .fc-sd-tab').forEach(b => b.classList.toggle('active', b.getAttribute('data-fcsdt') === t));
+        document.querySelectorAll('#fcDrawer .fc-sd-pane').forEach(p => p.classList.toggle('active', p.id === `fcSdPane-${t}`));
+        renderSlabDrawer();
+      };
+      stepBar.querySelector('#btnFcPrevTab')?.addEventListener('click', () => switchDrawerTab(prevTab));
+      stepBar.querySelector('#btnFcNextTab')?.addEventListener('click', () => switchDrawerTab(nextTab));
+    }
+
     // Shared 4 KPIs (live-updates to search matches across all slabs when searching!)
     const kpiSource = searchMatchedAllSlabs;
     const totCap = kpiSource.filter(r => r.category === 'Cap Consumption').reduce((s, r) => s + (Number(r.total_consumption) || 0), 0);
