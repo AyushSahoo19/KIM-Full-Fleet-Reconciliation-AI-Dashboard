@@ -1360,11 +1360,128 @@
     });
   }
 
+  function getCopilotAbpContext(scope = {}) {
+    const snap = {
+      fleet: abpState.fleet,
+      cohort: abpState.cohort,
+      mc: abpState.mc,
+      horizon: abpState.horizon,
+      burnMode: abpState.burnMode,
+      runHrsPct: abpState.runHrsPct,
+      fxPct: abpState.fxPct,
+      procSpendCat: abpState.procSpendCat,
+      procSubCat: abpState.procSubCat,
+      procDriver: abpState.procDriver,
+      procAction: abpState.procAction,
+      procSearch: abpState.procSearch
+    };
+    try {
+      abpState.fleet = scope.equipment && scope.equipment !== 'ALL' ? scope.equipment : 'ALL';
+      abpState.cohort = scope.fleetCohort && scope.fleetCohort !== 'ALL' ? scope.fleetCohort : 'ALL';
+      abpState.mc = scope.mc && scope.mc !== 'ALL' ? scope.mc : 'ALL';
+      abpState.horizon = scope.horizon || '12m_abp';
+      abpState.burnMode = scope.burnMode || 'bom_hybrid';
+      abpState.runHrsPct = 100;
+      abpState.fxPct = 100;
+      abpState.procSpendCat = 'ALL';
+      abpState.procSubCat = 'ALL';
+      abpState.procDriver = 'ALL';
+      abpState.procAction = 'ALL';
+      abpState.procSearch = '';
+
+      const res = computeAbpEngine();
+      const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+      const utilPct = res.abpTotals.fund > 0 ? round2((res.abpTotals.fmc / res.abpTotals.fund) * 100) : 0;
+      const sapCovered = res.procRows.filter(r => r.umcNo).length;
+
+      return {
+        horizon: abpState.horizon,
+        model: '3-Pillar Life + Slab + Yearly Bottom-Up BOM (v2.0)',
+        activeUnits: res.activePlans.length,
+        projectedRunHrs: Math.round(res.abpTotals.hrs),
+        predictedCapFund: round2(res.abpTotals.fund),
+        predictedFmcSpend: round2(res.abpTotals.fmc),
+        predictedFmcUtilPct: utilPct,
+        predictedNonCap: round2(res.abpTotals.nonCap),
+        predictedGet: round2(res.abpTotals.get),
+        predictedTotalSpend: round2(res.abpTotals.total),
+        projectedNetBalance: round2(res.abpTotals.net),
+        backtestAccuracy: {
+          capFundMatchPct: round2(res.overallFundMatchPct),
+          fmcSpendMatchPct: round2(res.overallSpendMatchPct)
+        },
+        procurementSummary: {
+          totalPlannedParts: res.procSummary.allProcCount,
+          exactHmrLifeDrivenParts: res.procSummary.lifeDriverCount,
+          orderNowDeficitParts: res.procSummary.allOrderNowCount,
+          inStockParts: res.procSummary.allInStockCount,
+          sapUmcCoveredParts: sapCovered,
+          totalBomValue: round2(res.bomTotals.total),
+          netOrderBudgetNeeded: round2(res.procSummary.allNetOrderCost)
+        },
+        topOrderNowParts: res.procRows
+          .filter(r => r.action === 'ORDER NOW')
+          .slice(0, 12)
+          .map(r => ({
+            partNo: r.material,
+            sapUmc: r.umcNo || null,
+            description: r.description,
+            spendType: r.spendCat,
+            subCat: r.subCat,
+            driver: r.primaryDriver,
+            slabs: r.slabsTxt,
+            exactHmrLife: Math.round(r.avgHmr || 0),
+            abpQty: r.plannedQty,
+            abpSpend: round2(r.totalPlannedVal),
+            vmiAvail: r.vmiAvail,
+            netOrderQty: r.netOrder,
+            netOrderCost: round2(r.estOrderCost),
+            action: r.action
+          })),
+        topBomSpendParts: [...res.procRows]
+          .sort((a, b) => b.totalPlannedVal - a.totalPlannedVal)
+          .slice(0, 10)
+          .map(r => ({
+            partNo: r.material,
+            sapUmc: r.umcNo || null,
+            description: r.description,
+            driver: r.primaryDriver,
+            exactHmrLife: Math.round(r.avgHmr || 0),
+            abpQty: r.plannedQty,
+            abpSpend: round2(r.totalPlannedVal),
+            vmiAvail: r.vmiAvail,
+            netOrderQty: r.netOrder,
+            action: r.action
+          })),
+        machineSchedule: res.machinePlans.map(p => ({
+          mc: p.u.mc,
+          custNo: p.u.cust_no,
+          equipment: p.u.equipment,
+          cohort: p.u.fleet_cohort,
+          retired: p.u.mc === '60243',
+          curSlab: p.curSlab,
+          nextSlab: p.nextSlab,
+          hrsToNext: Math.round(p.hrsToNext || 0),
+          daysToNext: p.daysToNext,
+          projHrs: Math.round(p.projHrs || 0),
+          predCapFund: round2(p.projFund),
+          predFmc: round2(p.projFmc),
+          predNonCap: round2(p.projNonCap),
+          predGet: round2(p.projGet),
+          predNet: round2(p.projNet)
+        }))
+      };
+    } finally {
+      Object.assign(abpState, snap);
+    }
+  }
+
   window.KIM_ABP_FORECAST = {
     render,
     syncFromDashboard,
     onViewActivated: () => { render(); resizeCharts(); },
-    resizeCharts
+    resizeCharts,
+    getCopilotAbpContext
   };
 
   window.addEventListener('DOMContentLoaded', () => {

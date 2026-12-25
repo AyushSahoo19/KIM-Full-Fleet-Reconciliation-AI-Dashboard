@@ -911,3 +911,745 @@
   .kim-ai-starter-grid { grid-template-columns: 1fr; }
   .kim-ai-fab { right: 14px; bottom: 14px; height: 44px; padding: 0 14px 0 10px; }
 }
+
+/* ============================================================================
+   FULL-PAGE CHATGPT-STYLE AI CHAT WORKSPACE (#view-ai-chat) + VOICE SUPPORT
+   ============================================================================ */
+
+/* Accent styling for AI Chat nav tab */
+.tab-btn.ai-chat-nav-btn i {
+  color: var(--brand-blue);
+}
+
+/* When AI Chat tab is active, give it a pure full-screen ChatGPT workspace */
+body.view-ai-chat-active .filter-sidebar,
+body.view-ai-chat-active .top-equip-bar,
+body.view-ai-chat-active .kim-ai-fab {
+  display: none !important;
+}
+
+body.view-ai-chat-active .app-layout {
+  display: block !important;
+  grid-template-columns: 1fr !important;
+  width: 100%;
+}
+
+body.view-ai-chat-active .content-column {
+  grid-column: 1 / -1;
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0;
+}
+
+body.view-ai-chat-active main.workspace {
+  padding: 0 !important;
+  max-width: none !important;
+  width: 100% !important;
+  margin: 0 !important;
+}
+
+#view-ai-chat.active {
+  display: flex !important;
+  height: calc(100vh - var(--header-h, 88px));
+  min-height: 540px;
+  width: 100%;
+  overflow: hidden;
+}
+
+.kim-gpt-shell {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+/* Left Conversations Sidebar */
+.kim-gpt-sidebar {
+  width: 272px;
+  flex-shrink: 0;
+  background: var(--bg-subtle);
+  border-right: 1px solid var(--border-light);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  transition: width 0.22s ease, opacity 0.2s ease, border-width 0.2s ease;
+  overflow: hidden;
+}
+
+.kim-gpt-shell.sidebar-collapsed .kim-gpt-sidebar {
+  width: 0;
+  border-right-width: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.kim-gpt-side-top {
+  padding: 14px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.kim-gpt-new-btn {
+  width: 100%;
+  height: 38px;
+  border-radius: 10px;
+  border: 1px solid rgba(29, 111, 242, 0.28);
+  background: linear-gradient(135deg, #1d6ff2, #3b82f6);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(29, 111, 242, 0.24);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.kim-gpt-new-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(29, 111, 242, 0.34);
+}
+
+.kim-gpt-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.kim-gpt-search-wrap i {
+  position: absolute;
+  left: 10px;
+  font-size: 11px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.kim-gpt-search-wrap input {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px 0 29px;
+  border-radius: 8px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.kim-gpt-search-wrap input:focus {
+  border-color: var(--brand-blue);
+}
+
+.kim-gpt-threads {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.kim-gpt-threads-label {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--text-muted);
+  padding: 2px 8px 6px;
+}
+
+.kim-gpt-empty-threads {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 18px 8px;
+}
+
+.kim-gpt-thread-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.kim-gpt-thread-row:hover {
+  background: var(--bg-surface);
+  border-color: var(--border-light);
+}
+
+.kim-gpt-thread-row.active {
+  background: var(--brand-blue-soft);
+  border-color: rgba(29, 111, 242, 0.28);
+}
+
+.kim-gpt-thread-btn {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  text-align: left;
+  padding: 8px 8px 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.kim-gpt-thread-btn i {
+  font-size: 12px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.kim-gpt-thread-row.active .kim-gpt-thread-btn i,
+.kim-gpt-thread-row.active .kim-gpt-thread-title {
+  color: var(--brand-blue);
+}
+
+.kim-gpt-thread-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.kim-gpt-thread-title {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kim-gpt-thread-meta {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.kim-gpt-thread-del {
+  width: 26px;
+  height: 26px;
+  margin-right: 4px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.kim-gpt-thread-row:hover .kim-gpt-thread-del,
+.kim-gpt-thread-row.active .kim-gpt-thread-del {
+  opacity: 1;
+}
+
+.kim-gpt-thread-del:hover {
+  background: rgba(239, 83, 80, 0.12);
+  color: #ef5350;
+}
+
+.kim-gpt-side-foot {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--border-light);
+}
+
+.kim-gpt-fleet-card {
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+}
+
+.kim-gpt-fleet-card-head {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--brand-blue);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.kim-gpt-fleet-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 8px;
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+
+.kim-gpt-fleet-stats strong {
+  color: var(--text-primary);
+}
+
+/* Main ChatGPT Stage */
+.kim-gpt-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--bg-surface);
+}
+
+.kim-gpt-topbar {
+  height: 50px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--border-light);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+  background: var(--bg-surface);
+}
+
+.kim-gpt-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.kim-gpt-ghost-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.kim-gpt-ghost-btn:hover {
+  border-color: var(--brand-blue);
+  color: var(--brand-blue);
+}
+
+.kim-gpt-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kim-gpt-brand-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #0d238a, #1d6ff2);
+  color: #ffffff;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.kim-gpt-active-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 260px;
+}
+
+.kim-gpt-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.kim-gpt-ctx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  max-width: 250px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kim-gpt-lang-select {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+}
+
+.kim-gpt-voice-toggle {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.kim-gpt-voice-toggle:hover {
+  border-color: var(--brand-blue);
+  color: var(--brand-blue);
+}
+
+.kim-gpt-voice-toggle.active {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #059669;
+}
+
+/* Centered ChatGPT Reading Stream */
+.kim-gpt-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px 20px 18px;
+  scroll-behavior: smooth;
+}
+
+.kim-gpt-messages {
+  max-width: 840px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 100%;
+}
+
+.kim-ai-welcome.full-gpt {
+  max-width: 780px;
+  margin: auto;
+  padding: 18px 8px;
+}
+
+.kim-ai-welcome.full-gpt h3 {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+}
+
+.kim-ai-welcome.full-gpt p {
+  font-size: 13.5px;
+  max-width: 620px;
+}
+
+.kim-ai-starter-grid.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+  margin-top: 8px;
+}
+
+/* Centered Floating Bottom Composer */
+.kim-gpt-composer-dock {
+  padding: 10px 20px 16px;
+  border-top: 1px solid var(--border-light);
+  background: var(--bg-surface);
+  flex-shrink: 0;
+}
+
+.kim-gpt-composer-inner {
+  max-width: 840px;
+  margin: 0 auto;
+}
+
+.kim-gpt-composer-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 9px 10px 9px 16px;
+  border-radius: 16px;
+  border: 1.5px solid var(--border-med);
+  background: var(--bg-subtle);
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.05);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.kim-gpt-composer-box:focus-within {
+  border-color: var(--brand-blue);
+  box-shadow: 0 0 0 3px var(--brand-blue-soft);
+}
+
+.kim-gpt-input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: none;
+  min-height: 26px;
+  max-height: 150px;
+  padding: 4px 0;
+  outline: none;
+}
+
+.kim-gpt-input::placeholder {
+  color: var(--text-muted);
+}
+
+.kim-gpt-composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.kim-gpt-composer-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 7px;
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Voice Mic, Hands-Free & Animated Wave Banner */
+.kim-mic-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--border-med);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.16s ease;
+}
+
+.kim-mic-btn.compact {
+  width: 34px;
+  height: 34px;
+  font-size: 13px;
+}
+
+.kim-mic-btn:hover {
+  border-color: var(--brand-blue);
+  color: var(--brand-blue);
+}
+
+.kim-mic-btn.listening {
+  background: #ef4444;
+  border-color: #dc2626;
+  color: #ffffff;
+  box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.25);
+  animation: kimMicPulse 1.3s ease-in-out infinite;
+}
+
+@keyframes kimMicPulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.28); }
+  50% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0.08); }
+}
+
+.kim-handsfree-btn {
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border-med);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.kim-handsfree-btn:hover {
+  border-color: var(--brand-blue);
+  color: var(--brand-blue);
+}
+
+.kim-handsfree-btn.active {
+  background: linear-gradient(135deg, #059669, #10b981);
+  border-color: #059669;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+}
+
+.kim-voice-bar {
+  display: none;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  border-radius: 11px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-subtle);
+  font-size: 12px;
+}
+
+.kim-voice-bar.active {
+  display: flex;
+}
+
+.kim-voice-bar.listening {
+  border-color: rgba(239, 68, 68, 0.42);
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.kim-voice-bar.speaking {
+  border-color: rgba(16, 185, 129, 0.42);
+  background: rgba(16, 185, 129, 0.09);
+}
+
+.kim-voice-bar-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kim-voice-bar-text span {
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kim-voice-bar-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border-med);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.kim-voice-bar-btn.primary {
+  background: var(--brand-blue);
+  border-color: var(--brand-blue);
+  color: #ffffff;
+}
+
+.kim-voice-bar-btn.danger {
+  background: #ef4444;
+  border-color: #dc2626;
+  color: #ffffff;
+}
+
+.kim-voice-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.kim-voice-wave span {
+  width: 3px;
+  height: 6px;
+  border-radius: 3px;
+  background: #ef4444;
+  animation: kimWaveAnim 0.85s ease-in-out infinite;
+}
+
+.kim-voice-wave.teal span {
+  background: #10b981;
+}
+
+.kim-voice-wave span:nth-child(2) { animation-delay: 0.12s; }
+.kim-voice-wave span:nth-child(3) { animation-delay: 0.24s; }
+.kim-voice-wave span:nth-child(4) { animation-delay: 0.36s; }
+
+@keyframes kimWaveAnim {
+  0%, 100% { height: 5px; }
+  50% { height: 15px; }
+}
+
+.kim-msg-tool-btn.active-voice {
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+}
+
+.kim-open-full-link {
+  border: none;
+  background: transparent;
+  color: var(--brand-blue);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.kim-open-full-link:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 1100px) {
+  .kim-gpt-sidebar { width: 230px; }
+  .kim-gpt-ctx-chip { display: none; }
+  .kim-ai-starter-grid.cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 760px) {
+  .kim-gpt-sidebar { position: absolute; z-index: 20; height: 100%; box-shadow: 8px 0 24px rgba(15, 23, 42, 0.2); }
+  .kim-ai-starter-grid.cols-3 { grid-template-columns: 1fr; }
+  .kim-handsfree-btn span { display: none; }
+}

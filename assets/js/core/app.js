@@ -138,9 +138,13 @@
       btn.classList.toggle('active', btn.getAttribute('data-view') === viewId);
     });
 
+    document.body.classList.toggle('view-ai-chat-active', viewId === 'ai-chat');
+
     document.querySelectorAll('.view-panel').forEach(panel => {
       const panelId = panel.getAttribute('data-view-panel');
-      const shouldShow = viewId === 'all' || panelId === viewId;
+      const shouldShow = panelId === 'ai-chat'
+        ? viewId === 'ai-chat'
+        : (viewId === 'all' || panelId === viewId);
       panel.classList.toggle('active', shouldShow);
     });
 
@@ -162,6 +166,9 @@
       }
       if ((viewId === 'forecast' || viewId === 'all') && window.KIM_ABP_FORECAST) {
         window.KIM_ABP_FORECAST.onViewActivated();
+      }
+      if (viewId === 'ai-chat' && window.KIM_AI_CHAT) {
+        window.KIM_AI_CHAT.onViewActivated();
       }
     });
 

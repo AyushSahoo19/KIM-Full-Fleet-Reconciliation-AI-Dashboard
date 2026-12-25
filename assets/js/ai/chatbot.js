@@ -1,41 +1,49 @@
 // ============================================================================
-// KIM AI COPILOT — REAL-TIME STREAMING CHATGPT-GRADE INTERFACE & WIDGET ENGINE
-// Streams live responses from /api/chat (Gemini 3.5 Flash Lite / Groq failover)
-// with instant deterministic local fallback & inline visual Chart.js templates.
+// KIM AI COPILOT v2.0 — FULL CHATGPT WORKSPACE TAB + SLIDE-OVER DRAWER + VOICE
+// Features:
+//   • Dedicated Full-Page ChatGPT-style Tab (#view-ai-chat) with Thread Sidebar
+//   • Synchronized Quick Slide-Over Drawer (#kimAiPanel) on all analytics tabs
+//   • Real-time SSE streaming (/api/chat) + Organic 21-Unit/ABP v2.0 Fallback
+//   • Full Two-Way Voice Support:
+//       - Speech-to-Text (Web Speech API, EN-IN / EN-US / HI-IN, live interim)
+//       - Text-to-Speech (SpeechSynthesis Read Aloud per message + Auto-Speak)
+//       - Hands-Free Voice Conversation Mode (Speak -> Auto-Send -> Speak Reply)
 // ============================================================================
 
 (function () {
-  const STORAGE_KEY = 'kim_ai_copilot_sessions_v1';
+  const STORAGE_KEY = 'kim_ai_copilot_sessions_v2';
+  const VOICE_PREFS_KEY = 'kim_ai_copilot_voice_v1';
+
   const STARTER_PROMPTS = [
     {
-      tag: 'Fleet Overview',
-      icon: 'fa-chart-pie',
-      text: 'Why is the KIM fleet at -₹40.52M net CAP balance? Break down by equipment type.'
+      tag: 'Next-Year ABP Plan',
+      icon: 'fa-wand-magic-sparkles',
+      text: 'Walk me through next year’s 12M ABP budget, CAP Fund vs BOM FMC spend, and the top ORDER NOW spares.'
     },
     {
-      tag: 'Dumper Comparison',
+      tag: 'Exact HMR Part Life',
+      icon: 'fa-heart-pulse',
+      text: 'Which spares have the shortest Exact HMR life and highest spend across our Dumpers? Show machine benchmarks.'
+    },
+    {
+      tag: 'Old vs New Fleet',
       icon: 'fa-truck-moving',
-      text: 'Compare all 4 HD785-7 dumpers (N10706, N10710, N10711, N10712) across slabs with charts.'
+      text: 'Compare the 13 Old Fleet units against the 8 New Fleet units — where is the -₹144.25M net CAP deficit coming from?'
     },
     {
-      tag: 'Track Dozer Audit',
-      icon: 'fa-tractor',
-      text: 'Analyze all 3 Track Dozers (45086, 45087, 45088) — why are they in overrun and which slab spiked?'
-    },
-    {
-      tag: 'Top Cost Drivers',
-      icon: 'fa-screwdriver-wrench',
-      text: 'What are the top 10 costliest UMC spares across the fleet and which equipment drove them?'
-    },
-    {
-      tag: 'GET & Non-Cap',
-      icon: 'fa-layer-group',
-      text: 'Which equipment types have the highest GET and Non-Cap spend? Show a breakdown.'
-    },
-    {
-      tag: 'VMI & Forecast',
+      tag: 'SAP UMC & VMI',
       icon: 'fa-boxes-stacked',
-      text: 'Summarize VMI stock deficits and forecast the next slab budget for Wheel Loader 60242.'
+      text: 'Show the top 10 costliest spares with their Tata Steel SAP UMC numbers, Exact HMR life, and current VMI shortfalls.'
+    },
+    {
+      tag: 'Slab & Sub-Category',
+      icon: 'fa-chart-column',
+      text: 'Break down our spend by Spare Sub-Category (Maintenance Consumable, Operational Impact, Non OEM) and highlight peak overrun slabs.'
+    },
+    {
+      tag: 'Dumper Deep Dive',
+      icon: 'fa-scale-balanced',
+      text: 'Compare all 10 HD785-7 Dumpers (4 Old + 6 New) on CAP Fund, FMC Spend, Net Balance, and next-slab readiness.'
     }
   ];
 
@@ -43,13 +51,32 @@
     open: false,
     expanded: false,
     historyOpen: false,
+    gptSidebarOpen: true,
+    threadSearch: '',
     streaming: false,
     abortCtrl: null,
     sessions: [],
     activeSessionId: null,
     activeCharts: [],
     serverOnline: null,
-    serverModel: 'gemini-3.5-flash-lite'
+    serverModel: 'gemini-3.5-flash-lite',
+    pendingAutoSpeak: false
+  };
+
+  const voiceState = {
+    sttSupported: Boolean(window.SpeechRecognition || window.webkitSpeechRecognition),
+    ttsSupported: Boolean('speechSynthesis' in window),
+    listening: false,
+    speaking: false,
+    speakingMsgKey: null,
+    handsFree: false,
+    autoSpeak: false,
+    lang: 'en-IN',
+    recognition: null,
+    interimText: '',
+    finalText: '',
+    activeSurface: 'gpt', // 'gpt' | 'drawer'
+    notice: ''
   };
 
   function uid() {
@@ -64,11 +91,26 @@
       .replace(/"/g, '&quot;');
   }
 
+  function relativeTime(ts) {
+    const diff = Math.max(0, Date.now() - (ts || Date.now()));
+    const mins = Math.floor(diff / 60000);
+    if (mins < 1) return 'Just now';
+    if (mins < 60) return `${mins}m ago`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs}h ago`;
+    const days = Math.floor(hrs / 24);
+    return `${days}d ago`;
+  }
+
   function getDashboardState() {
     if (window.__KIM_DASHBOARD_API && typeof window.__KIM_DASHBOARD_API.getState === 'function') {
       return window.__KIM_DASHBOARD_API.getState();
     }
-    return { equipment: 'ALL', model: 'ALL', mc: 'ALL', year: 'ALL', slab: 'ALL', category: 'ALL', currencyMode: 'M', darkMode: false, activeView: 'overview' };
+    return {
+      fleetCohort: 'ALL', equipment: 'ALL', model: 'ALL', mc: 'ALL',
+      year: 'ALL', slab: 'ALL', category: 'ALL', subCategory: 'ALL',
+      currencyMode: 'M', darkMode: false, activeView: 'overview'
+    };
   }
 
   function formatCur(val) {
@@ -86,13 +128,43 @@
     return sign + '₹' + abs.toFixed(0);
   }
 
-  // ==================== SESSION PERSISTENCE ====================
+  function formatChartVal(val, unit) {
+    const num = Number(val);
+    if (!Number.isFinite(num)) return String(val ?? '');
+    if (unit === 'hrs') return `${Math.round(num).toLocaleString('en-IN')} hrs`;
+    if (unit === 'days') return `${Math.round(num).toLocaleString('en-IN')} days`;
+    if (unit === 'pct') return `${num.toFixed(1)}%`;
+    if (Math.abs(num) >= 1000) return formatCur(num);
+    return num.toLocaleString('en-IN');
+  }
+
+  // ==================== PERSISTENCE ====================
+  function loadVoicePrefs() {
+    try {
+      const raw = localStorage.getItem(VOICE_PREFS_KEY);
+      if (raw) {
+        const p = JSON.parse(raw);
+        if (p.lang) voiceState.lang = p.lang;
+        if (typeof p.autoSpeak === 'boolean') voiceState.autoSpeak = p.autoSpeak;
+      }
+    } catch (_) {}
+  }
+
+  function saveVoicePrefs() {
+    try {
+      localStorage.setItem(VOICE_PREFS_KEY, JSON.stringify({
+        lang: voiceState.lang,
+        autoSpeak: voiceState.autoSpeak
+      }));
+    } catch (_) {}
+  }
+
   function loadSessions() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('kim_ai_copilot_sessions_v1');
       const parsed = raw ? JSON.parse(raw) : [];
       if (Array.isArray(parsed) && parsed.length) {
-        chatState.sessions = parsed.slice(0, 20);
+        chatState.sessions = parsed.slice(0, 30);
         chatState.activeSessionId = chatState.sessions[0].id;
         return;
       }
@@ -102,7 +174,7 @@
 
   function saveSessions() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(chatState.sessions.slice(0, 20)));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(chatState.sessions.slice(0, 30)));
     } catch (_) {}
   }
 
@@ -115,36 +187,480 @@
   function createNewSession(render = true) {
     const s = {
       id: uid(),
-      title: 'New Analysis',
+      title: 'New Conversation',
       updatedAt: Date.now(),
       messages: []
     };
     chatState.sessions.unshift(s);
     chatState.activeSessionId = s.id;
     saveSessions();
-    if (render) {
-      renderHistory();
-      renderMessages();
-    }
+    if (render) renderAllSurfaces();
     return s;
   }
 
-  // ==================== MOUNT CHATGPT UI DOM ====================
-  function mountUI() {
-    // 1. Add topbar trigger button beside Currency toggle
+  function deleteSession(sid) {
+    if (chatState.streaming && sid === chatState.activeSessionId) stopStreaming();
+    chatState.sessions = chatState.sessions.filter(s => s.id !== sid);
+    if (!chatState.sessions.length) {
+      createNewSession(false);
+    } else if (chatState.activeSessionId === sid) {
+      chatState.activeSessionId = chatState.sessions[0].id;
+    }
+    saveSessions();
+    renderAllSurfaces();
+  }
+
+  // ==================== VOICE ENGINE (STT + TTS) ====================
+  function toSpeakableText(msg) {
+    let raw = msg?.content || msg?.structured?.markdown || '';
+    // Strip fenced widget blocks
+    raw = raw.replace(/```widget[\s\S]*?```/g, ' ');
+    raw = raw.replace(/```[\s\S]*?```/g, ' ');
+    // Clean markdown syntax
+    raw = raw
+      .replace(/^#{1,6}\s+/gm, '')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/\*([^*]+)\*/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/[•|]/g, ', ');
+    // Make Indian currency & mining acronyms sound natural
+    raw = raw
+      .replace(/\+₹\s?([\d,.]+)\s?M\b/gi, 'plus $1 million rupees')
+      .replace(/-₹\s?([\d,.]+)\s?M\b/gi, 'minus $1 million rupees')
+      .replace(/₹\s?([\d,.]+)\s?M\b/gi, '$1 million rupees')
+      .replace(/₹\s?([\d,.]+)\s?Cr\b/gi, '$1 crore rupees')
+      .replace(/₹\s?([\d,.]+)\s?L\b/gi, '$1 lakh rupees')
+      .replace(/₹\s?([\d,.]+)\s?K\b/gi, '$1 thousand rupees')
+      .replace(/₹/g, 'rupees ')
+      .replace(/\bHMR\b/g, 'H M R')
+      .replace(/\bSMR\b/g, 'S M R')
+      .replace(/\bVMI\b/g, 'V M I')
+      .replace(/\bABP\b/g, 'A B P')
+      .replace(/\bFMC\b/g, 'F M C')
+      .replace(/\bUMC\b/g, 'U M C')
+      .replace(/\s+/g, ' ')
+      .trim();
+    // Keep spoken summary concise & natural (cap around ~900 chars at a sentence boundary)
+    if (raw.length > 900) {
+      const cut = raw.slice(0, 900);
+      const lastStop = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('? '), cut.lastIndexOf('! '));
+      raw = (lastStop > 300 ? cut.slice(0, lastStop + 1) : cut) + ' The full visual breakdown is on your screen.';
+    }
+    return raw;
+  }
+
+  function pickPreferredVoice(langCode) {
+    if (!voiceState.ttsSupported) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    if (!voices.length) return null;
+    const base = (langCode || 'en-IN').toLowerCase();
+    const shortLang = base.split('-')[0];
+    return (
+      voices.find(v => v.lang.toLowerCase() === base && /google|natural|neural|microsoft/i.test(v.name)) ||
+      voices.find(v => v.lang.toLowerCase() === base) ||
+      voices.find(v => v.lang.toLowerCase().startsWith(shortLang) && /google|natural|neural|microsoft/i.test(v.name)) ||
+      voices.find(v => v.lang.toLowerCase().startsWith(shortLang)) ||
+      voices[0]
+    );
+  }
+
+  function stopSpeaking() {
+    if (voiceState.ttsSupported) {
+      try { window.speechSynthesis.cancel(); } catch (_) {}
+    }
+    voiceState.speaking = false;
+    voiceState.speakingMsgKey = null;
+    updateVoiceUI();
+  }
+
+  function speakMessage(msg, msgKey) {
+    if (!voiceState.ttsSupported) {
+      showVoiceNotice('Read Aloud is not supported in this browser.');
+      return;
+    }
+    if (voiceState.speaking && voiceState.speakingMsgKey === msgKey) {
+      stopSpeaking();
+      return;
+    }
+    stopSpeaking();
+    const spoken = toSpeakableText(msg);
+    if (!spoken) return;
+
+    try {
+      const utter = new SpeechSynthesisUtterance(spoken);
+      utter.lang = voiceState.lang || 'en-IN';
+      const chosen = pickPreferredVoice(utter.lang);
+      if (chosen) utter.voice = chosen;
+      utter.rate = 1.02;
+      utter.pitch = 1.0;
+
+      utter.onstart = () => {
+        voiceState.speaking = true;
+        voiceState.speakingMsgKey = msgKey;
+        updateVoiceUI();
+      };
+      utter.onend = () => {
+        voiceState.speaking = false;
+        voiceState.speakingMsgKey = null;
+        updateVoiceUI();
+      };
+      utter.onerror = () => {
+        voiceState.speaking = false;
+        voiceState.speakingMsgKey = null;
+        updateVoiceUI();
+      };
+
+      voiceState.speaking = true;
+      voiceState.speakingMsgKey = msgKey;
+      updateVoiceUI();
+      window.speechSynthesis.speak(utter);
+    } catch (_) {
+      voiceState.speaking = false;
+      voiceState.speakingMsgKey = null;
+      updateVoiceUI();
+    }
+  }
+
+  function showVoiceNotice(text) {
+    voiceState.notice = text;
+    updateVoiceUI();
+    clearTimeout(voiceState._noticeTimer);
+    voiceState._noticeTimer = setTimeout(() => {
+      voiceState.notice = '';
+      updateVoiceUI();
+    }, 4200);
+  }
+
+  function stopListening(sendCollected = false) {
+    if (voiceState.recognition) {
+      try { voiceState.recognition.stop(); } catch (_) {}
+    }
+    voiceState.listening = false;
+    if (sendCollected) {
+      const text = (voiceState.finalText + ' ' + voiceState.interimText).trim();
+      voiceState.finalText = '';
+      voiceState.interimText = '';
+      updateVoiceUI();
+      if (text) {
+        if (voiceState.autoSpeak || voiceState.handsFree) chatState.pendingAutoSpeak = true;
+        sendMessage(text);
+      }
+      return;
+    }
+    voiceState.interimText = '';
+    updateVoiceUI();
+  }
+
+  function toggleListening(surface = 'gpt') {
+    voiceState.activeSurface = surface;
+    if (voiceState.listening) {
+      stopListening(false);
+      return;
+    }
+    if (!voiceState.sttSupported) {
+      showVoiceNotice('Voice microphone input requires Chrome, Edge, or Safari. You can still type or use Read Aloud.');
+      return;
+    }
+
+    stopSpeaking();
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const rec = new SpeechRec();
+    rec.lang = voiceState.lang || 'en-IN';
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+
+    voiceState.recognition = rec;
+    voiceState.finalText = '';
+    voiceState.interimText = '';
+
+    rec.onstart = () => {
+      voiceState.listening = true;
+      voiceState.notice = '';
+      updateVoiceUI();
+    };
+
+    rec.onresult = (event) => {
+      let interim = '';
+      let finalChunk = '';
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const res = event.results[i];
+        if (res.isFinal) finalChunk += res[0].transcript;
+        else interim += res[0].transcript;
+      }
+      if (finalChunk) voiceState.finalText = (voiceState.finalText + ' ' + finalChunk).trim();
+      voiceState.interimText = interim.trim();
+
+      const combined = (voiceState.finalText + (voiceState.interimText ? ' ' + voiceState.interimText : '')).trim();
+      const targetInput = document.getElementById(surface === 'drawer' ? 'kimAiInput' : 'gptInput');
+      if (targetInput && combined) {
+        targetInput.value = combined;
+        targetInput.style.height = 'auto';
+        targetInput.style.height = Math.min(targetInput.scrollHeight, 150) + 'px';
+      }
+      updateVoiceUI();
+    };
+
+    rec.onerror = (e) => {
+      voiceState.listening = false;
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        showVoiceNotice('Microphone permission was blocked. Allow microphone access in your browser bar to speak.');
+      } else if (e.error === 'no-speech') {
+        showVoiceNotice('No speech detected — tap the mic and try again.');
+      } else if (e.error !== 'aborted') {
+        showVoiceNotice(`Voice input error (${e.error}). Please try again.`);
+      }
+      updateVoiceUI();
+    };
+
+    rec.onend = () => {
+      const spoken = (voiceState.finalText || voiceState.interimText).trim();
+      voiceState.listening = false;
+      voiceState.finalText = '';
+      voiceState.interimText = '';
+      voiceState.recognition = null;
+      updateVoiceUI();
+
+      if (spoken) {
+        const targetInput = document.getElementById(surface === 'drawer' ? 'kimAiInput' : 'gptInput');
+        if (targetInput) {
+          targetInput.value = spoken;
+          targetInput.style.height = 'auto';
+          targetInput.style.height = Math.min(targetInput.scrollHeight, 150) + 'px';
+        }
+        // Automatically send & speak reply when in Hands-Free Voice Mode (or user triggered voice)
+        if (voiceState.handsFree) {
+          chatState.pendingAutoSpeak = true;
+          sendMessage(spoken);
+        } else {
+          // Focus composer so user can press Enter or tap Send immediately (or auto-send if autoSpeak enabled)
+          if (voiceState.autoSpeak) {
+            chatState.pendingAutoSpeak = true;
+            sendMessage(spoken);
+          } else {
+            targetInput?.focus();
+          }
+        }
+      }
+    };
+
+    try {
+      rec.start();
+    } catch (_) {
+      voiceState.listening = false;
+      showVoiceNotice('Could not start microphone. Please check browser permissions.');
+      updateVoiceUI();
+    }
+  }
+
+  function updateVoiceUI() {
+    // Mic buttons
+    ['btnGptMic', 'btnDrawerMic'].forEach(id => {
+      const b = document.getElementById(id);
+      if (!b) return;
+      b.classList.toggle('listening', voiceState.listening);
+      b.title = voiceState.listening ? 'Stop listening' : `Speak a question (${voiceState.lang})`;
+      b.innerHTML = voiceState.listening
+        ? '<i class="fa-solid fa-waveform-lines"></i><i class="fa-solid fa-stop"></i>'
+        : '<i class="fa-solid fa-microphone"></i>';
+      if (voiceState.listening) b.innerHTML = '<i class="fa-solid fa-stop"></i>';
+    });
+
+    // Auto-speak / Hands-free toggles
+    const btnAuto = document.getElementById('btnGptAutoSpeak');
+    if (btnAuto) {
+      btnAuto.classList.toggle('active', voiceState.autoSpeak);
+      btnAuto.innerHTML = voiceState.autoSpeak
+        ? '<i class="fa-solid fa-volume-high"></i><span>Voice Replies: On</span>'
+        : '<i class="fa-solid fa-volume-xmark"></i><span>Voice Replies: Off</span>';
+    }
+    const btnDrawerAuto = document.getElementById('btnDrawerAutoSpeak');
+    if (btnDrawerAuto) {
+      btnDrawerAuto.classList.toggle('active', voiceState.autoSpeak);
+      btnDrawerAuto.title = voiceState.autoSpeak ? 'Voice Replies On (Click to mute)' : 'Enable Auto-Speak Voice Replies';
+      btnDrawerAuto.innerHTML = voiceState.autoSpeak
+        ? '<i class="fa-solid fa-volume-high"></i>'
+        : '<i class="fa-solid fa-volume-xmark"></i>';
+    }
+    const btnHf = document.getElementById('btnGptVoiceMode');
+    if (btnHf) {
+      btnHf.classList.toggle('active', voiceState.handsFree);
+      btnHf.title = voiceState.handsFree ? 'Hands-Free Voice Mode Active (Auto-Send + Auto-Speak)' : 'Enable Hands-Free Voice Conversation';
+    }
+    const langSel = document.getElementById('gptVoiceLang');
+    if (langSel && langSel.value !== voiceState.lang) langSel.value = voiceState.lang;
+
+    // Live Voice Banners (Full Chat + Drawer)
+    ['gptVoiceBar', 'drawerVoiceBar'].forEach(id => {
+      const bar = document.getElementById(id);
+      if (!bar) return;
+      if (voiceState.listening) {
+        const preview = (voiceState.finalText + ' ' + voiceState.interimText).trim();
+        bar.className = 'kim-voice-bar active listening';
+        bar.innerHTML = `
+          <div class="kim-voice-wave"><span></span><span></span><span></span><span></span></div>
+          <div class="kim-voice-bar-text">
+            <strong>Listening (${esc(voiceState.lang)})…</strong>
+            <span>${esc(preview || 'Speak naturally about your fleet, ABP budget, or part life…')}</span>
+          </div>
+          <button type="button" class="kim-voice-bar-btn primary" data-vact="send-voice"><i class="fa-solid fa-paper-plane"></i> Send</button>
+          <button type="button" class="kim-voice-bar-btn" data-vact="cancel-voice"><i class="fa-solid fa-xmark"></i></button>
+        `;
+      } else if (voiceState.speaking) {
+        bar.className = 'kim-voice-bar active speaking';
+        bar.innerHTML = `
+          <div class="kim-voice-wave teal"><span></span><span></span><span></span><span></span></div>
+          <div class="kim-voice-bar-text">
+            <strong>KIM AI is speaking…</strong>
+            <span>Reading executive summary aloud</span>
+          </div>
+          <button type="button" class="kim-voice-bar-btn danger" data-vact="stop-speak"><i class="fa-solid fa-stop"></i> Stop</button>
+        `;
+      } else if (voiceState.notice) {
+        bar.className = 'kim-voice-bar active notice';
+        bar.innerHTML = `
+          <i class="fa-solid fa-circle-info" style="color:var(--brand-blue);"></i>
+          <div class="kim-voice-bar-text"><span>${esc(voiceState.notice)}</span></div>
+        `;
+      } else {
+        bar.className = 'kim-voice-bar';
+        bar.innerHTML = '';
+      }
+
+      bar.querySelector('[data-vact="send-voice"]')?.addEventListener('click', () => stopListening(true));
+      bar.querySelector('[data-vact="cancel-voice"]')?.addEventListener('click', () => stopListening(false));
+      bar.querySelector('[data-vact="stop-speak"]')?.addEventListener('click', () => stopSpeaking());
+    });
+
+    // Update per-message Listen buttons
+    document.querySelectorAll('.kim-msg-tool-btn[data-act="speak"]').forEach(btn => {
+      const k = btn.getAttribute('data-msg-key');
+      const isThis = voiceState.speaking && voiceState.speakingMsgKey === k;
+      btn.classList.toggle('active-voice', isThis);
+      btn.innerHTML = isThis
+        ? '<i class="fa-solid fa-stop"></i> Stop'
+        : '<i class="fa-solid fa-volume-high"></i> Listen';
+    });
+  }
+
+  // ==================== MOUNT DUAL SURFACES (FULL CHATGPT TAB + DRAWER) ====================
+  function mountFullChatTab() {
+    const host = document.getElementById('view-ai-chat');
+    if (!host || host.dataset.mounted === '1') return;
+    host.dataset.mounted = '1';
+
+    host.innerHTML = `
+      <div class="kim-gpt-shell" id="kimGptShell">
+        <!-- Left Conversation Sidebar (ChatGPT Style) -->
+        <aside class="kim-gpt-sidebar" id="kimGptSidebar" aria-label="AI Chat Conversations">
+          <div class="kim-gpt-side-top">
+            <button type="button" class="kim-gpt-new-btn" id="btnGptNewChat">
+              <i class="fa-solid fa-plus"></i>
+              <span>New Chat</span>
+            </button>
+            <div class="kim-gpt-search-wrap">
+              <i class="fa-solid fa-magnifying-glass"></i>
+              <input type="text" id="gptSearchThreads" placeholder="Search conversations..." />
+            </div>
+          </div>
+
+          <div class="kim-gpt-threads" id="gptThreadList"></div>
+
+          <div class="kim-gpt-side-foot">
+            <div class="kim-gpt-fleet-card">
+              <div class="kim-gpt-fleet-card-head">
+                <i class="fa-solid fa-database"></i>
+                <span>Live Grounded Intelligence</span>
+              </div>
+              <div class="kim-gpt-fleet-stats">
+                <span><strong>21</strong> Fleet Units</span>
+                <span><strong>448</strong> Exact HMR</span>
+                <span><strong>8,409</strong> PO Lines</span>
+                <span><strong>v2.0</strong> ABP BOM</span>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Main ChatGPT Conversation Stage -->
+        <section class="kim-gpt-main">
+          <header class="kim-gpt-topbar">
+            <div class="kim-gpt-topbar-left">
+              <button type="button" class="kim-gpt-ghost-btn" id="btnGptToggleSide" title="Toggle Conversations Sidebar">
+                <i class="fa-solid fa-bars"></i>
+              </button>
+              <div class="kim-gpt-title-wrap">
+                <span class="kim-gpt-brand-dot"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
+                <span class="kim-gpt-active-title" id="gptActiveTitle">KIM AI Copilot</span>
+                <span class="kim-ai-model-badge" id="gptStatusBadge">Gemini Live</span>
+              </div>
+            </div>
+
+            <div class="kim-gpt-topbar-right">
+              <div class="kim-gpt-ctx-chip" title="Synced with your active Dashboard filters">
+                <span class="kim-ai-ctx-dot"></span>
+                <span id="gptContextText">All KIM Fleet (21 Units) • All Years</span>
+              </div>
+              <select id="gptVoiceLang" class="kim-gpt-lang-select" title="Voice recognition & speech language">
+                <option value="en-IN">Voice: EN (India)</option>
+                <option value="en-US">Voice: EN (US)</option>
+                <option value="hi-IN">Voice: Hindi (HI)</option>
+              </select>
+              <button type="button" class="kim-gpt-voice-toggle" id="btnGptAutoSpeak" title="Toggle automatic voice replies">
+                <i class="fa-solid fa-volume-xmark"></i><span>Voice Replies: Off</span>
+              </button>
+            </div>
+          </header>
+
+          <div class="kim-gpt-scroll" id="gptMessagesWrap">
+            <div class="kim-gpt-messages" id="gptMessages"></div>
+          </div>
+
+          <div class="kim-gpt-composer-dock">
+            <div class="kim-gpt-composer-inner">
+              <div class="kim-voice-bar" id="gptVoiceBar"></div>
+              <div class="kim-gpt-composer-box">
+                <textarea class="kim-gpt-input" id="gptInput" rows="1" placeholder="Message KIM AI Copilot — ask about ABP budget, Exact HMR part life, SAP UMC, VMI deficits, or tap the mic to speak..."></textarea>
+                <div class="kim-gpt-composer-actions">
+                  <button type="button" class="kim-mic-btn" id="btnGptMic" title="Voice Input (Speak your question)">
+                    <i class="fa-solid fa-microphone"></i>
+                  </button>
+                  <button type="button" class="kim-handsfree-btn" id="btnGptVoiceMode" title="Hands-Free Voice Mode (Auto-Send + Read Aloud)">
+                    <i class="fa-solid fa-headset"></i>
+                    <span>Voice Mode</span>
+                  </button>
+                  <button type="button" class="kim-ai-send-btn" id="btnGptSend" title="Send message">
+                    <i class="fa-solid fa-arrow-up" id="gptSendIcon"></i>
+                  </button>
+                </div>
+              </div>
+              <div class="kim-gpt-composer-foot">
+                <span>Enter to send • Shift+Enter for newline • Click <strong>Listen</strong> on any reply for voice playback</span>
+                <span>100% grounded in 21-Unit Fleet &amp; 3-Pillar ABP Engine</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    `;
+  }
+
+  function mountDrawerUI() {
+    // 1. Topbar trigger pill
     const topControls = document.querySelector('.topbar-controls');
     if (topControls && !document.getElementById('btnOpenKimAi')) {
       const btn = document.createElement('button');
       btn.id = 'btnOpenKimAi';
       btn.className = 'nav-btn ai-topbar-btn';
       btn.type = 'button';
-      btn.title = 'Open KIM AI Copilot (Real-Time Analytics Assistant)';
-      btn.innerHTML = `<i class="fa-solid fa-sparkles"></i><i class="fa-solid fa-wand-magic-sparkles"></i> <span>Ask KIM AI</span>`;
+      btn.title = 'Open KIM AI Copilot (Quick Drawer or Full AI Chat)';
       btn.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles"></i> <span>Ask KIM AI</span>`;
       topControls.insertBefore(btn, topControls.firstChild);
     }
 
-    // 2. Mount Floating FAB + Backdrop + Drawer/Modal Panel
+    // 2. Floating FAB + Backdrop + Quick Drawer
+    if (document.getElementById('kimAiRoot')) return;
     const wrap = document.createElement('div');
     wrap.id = 'kimAiRoot';
     wrap.innerHTML = `
@@ -156,7 +672,7 @@
 
       <div class="kim-ai-backdrop" id="kimAiBackdrop"></div>
 
-      <aside class="kim-ai-panel" id="kimAiPanel" aria-label="KIM AI Copilot Chat">
+      <aside class="kim-ai-panel" id="kimAiPanel" aria-label="KIM AI Copilot Quick Drawer">
         <div class="kim-ai-head">
           <div class="kim-ai-brand">
             <div class="kim-ai-avatar"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
@@ -165,10 +681,12 @@
                 <span>KIM AI Copilot</span>
                 <span class="kim-ai-model-badge" id="kimAiStatusBadge">Gemini Live</span>
               </div>
-              <div class="kim-ai-sub">Full 13-Unit Fleet • 1,579 SMR Logs • 6,320 Spares POs</div>
+              <div class="kim-ai-sub">21-Unit Fleet • 8,409 POs • 448 Exact-HMR • ABP v2.0</div>
             </div>
           </div>
           <div class="kim-ai-head-actions">
+            <button class="kim-ai-icon-btn" id="btnKimOpenFullTab" type="button" title="Open Full-Screen ChatGPT Tab"><i class="fa-solid fa-comments"></i></button>
+            <button class="kim-ai-icon-btn" id="btnDrawerAutoSpeak" type="button" title="Toggle Auto-Speak Voice Replies"><i class="fa-solid fa-volume-xmark"></i></button>
             <button class="kim-ai-icon-btn" id="btnKimHistory" type="button" title="Chat History"><i class="fa-solid fa-clock-rotate-left"></i></button>
             <button class="kim-ai-icon-btn" id="btnKimNewChat" type="button" title="New Chat"><i class="fa-solid fa-plus"></i></button>
             <button class="kim-ai-icon-btn" id="btnKimExpand" type="button" title="Expand / Dock View"><i class="fa-solid fa-up-right-and-down-left-from-center" id="kimExpandIcon"></i></button>
@@ -179,9 +697,9 @@
         <div class="kim-ai-context-bar">
           <div class="kim-ai-ctx-pill">
             <span class="kim-ai-ctx-dot"></span>
-            <span id="kimAiContextText">Synced: All KIM Fleet (13 Units) • All Years</span>
+            <span id="kimAiContextText">Synced: All KIM Fleet (21 Units) • All Years</span>
           </div>
-          <span style="font-size:10.5px; color:var(--text-muted); white-space:nowrap;">Live Context</span>
+          <button type="button" class="kim-open-full-link" id="btnDrawerFullLink">Full Chat <i class="fa-solid fa-arrow-up-right-from-square"></i></button>
         </div>
 
         <div class="kim-ai-body-wrap">
@@ -190,15 +708,19 @@
         </div>
 
         <div class="kim-ai-composer-wrap">
+          <div class="kim-voice-bar" id="drawerVoiceBar"></div>
           <div class="kim-ai-composer">
-            <textarea class="kim-ai-input" id="kimAiInput" rows="1" placeholder="Ask about any machine, slab overrun, spare UMC, VMI deficit, or comparison..."></textarea>
+            <textarea class="kim-ai-input" id="kimAiInput" rows="1" placeholder="Ask about ABP, Exact HMR life, SAP UMC, VMI, or tap mic..."></textarea>
+            <button class="kim-mic-btn compact" id="btnDrawerMic" type="button" title="Voice Input">
+              <i class="fa-solid fa-microphone"></i>
+            </button>
             <button class="kim-ai-send-btn" id="kimAiSendBtn" type="button" title="Send message">
               <i class="fa-solid fa-arrow-up" id="kimAiSendIcon"></i>
             </button>
           </div>
           <div class="kim-ai-composer-hint">
-            <span>Enter to send • Shift+Enter for newline</span>
-            <span>Exact figures verified against Modified Dashboard.xlsx</span>
+            <span>Enter to send • Mic for voice</span>
+            <span>Synced with 21-Unit Fleet &amp; ABP v2.0</span>
           </div>
         </div>
       </aside>
@@ -206,48 +728,42 @@
     document.body.appendChild(wrap);
   }
 
-  // ==================== CHECK API HEALTH ====================
+  // ==================== HEALTH & CONTEXT SYNC ====================
   async function checkServerHealth() {
-    const badge = document.getElementById('kimAiStatusBadge');
+    const badges = [document.getElementById('kimAiStatusBadge'), document.getElementById('gptStatusBadge')];
     try {
       const res = await fetch('/api/health', { method: 'GET' });
       if (res.ok) {
         const d = await res.json();
         chatState.serverOnline = Boolean(d.hasGemini || d.hasGroq);
         if (d.model) chatState.serverModel = d.model;
-        if (badge) {
-          badge.textContent = chatState.serverOnline ? 'Gemini Live' : 'Instant Engine';
-        }
+        badges.forEach(b => { if (b) b.textContent = chatState.serverOnline ? 'Gemini Live' : 'Instant Engine'; });
         return;
       }
     } catch (_) {}
-    // Even if /api/health isn't present (e.g. Vercel without health route), /api/chat may still exist
     chatState.serverOnline = null;
-    if (badge) badge.textContent = 'Gemini AI';
+    badges.forEach(b => { if (b) b.textContent = 'Gemini AI'; });
   }
 
   function syncContextBar() {
-    const el = document.getElementById('kimAiContextText');
-    if (!el) return;
     const summaryEl = document.getElementById('activeFilterSummary');
-    if (summaryEl && summaryEl.textContent) {
-      el.textContent = `Synced: ${summaryEl.textContent}`;
-    }
+    const txt = summaryEl && summaryEl.textContent ? summaryEl.textContent.trim() : 'All KIM Fleet (21 Units) • All Years';
+    const dEl = document.getElementById('kimAiContextText');
+    if (dEl) dEl.textContent = `Synced: ${txt}`;
+    const gEl = document.getElementById('gptContextText');
+    if (gEl) gEl.textContent = txt;
   }
 
   // ==================== MARKDOWN + WIDGET PARSER & RENDERER ====================
   function renderSimpleMarkdown(md) {
     if (!md) return '';
     let html = esc(md);
-    // Headings
     html = html.replace(/^####\s+(.+)$/gm, '<h4>$1</h4>');
     html = html.replace(/^###\s+(.+)$/gm, '<h3>$1</h3>');
-    // Bold & italic & inline code
     html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
     html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
 
-    // Bullet lists & paragraphs
     const lines = html.split('\n');
     let out = '';
     let inUl = false;
@@ -267,6 +783,9 @@
       if (line.startsWith('<h3') || line.startsWith('<h4')) {
         closeLists();
         out += line;
+      } else if (/^[-*_]{3,}$/.test(line)) {
+        closeLists();
+        out += '<hr style="border:none;border-top:1px solid var(--border-light);margin:8px 0;" />';
       } else if (/^[-*•]\s+/.test(line)) {
         if (inOl) { out += '</ol>'; inOl = false; }
         if (!inUl) { out += '<ul>'; inUl = true; }
@@ -285,7 +804,6 @@
   }
 
   function parseAssistantContent(rawText) {
-    // Splits raw text into ordered segments: { kind: 'prose', text } | { kind: 'widget', data } | { kind: 'widget_loading' }
     const segments = [];
     const regex = /```widget\s*([\s\S]*?)```/g;
     let lastIdx = 0;
@@ -298,9 +816,7 @@
       try {
         const parsed = JSON.parse(jsonStr);
         segments.push({ kind: 'widget', data: parsed });
-      } catch (_) {
-        // Skip malformed widget JSON silently
-      }
+      } catch (_) {}
       lastIdx = regex.lastIndex;
     }
 
@@ -356,8 +872,9 @@
             <tbody>
               ${widget.rows.map(row => `<tr>${row.map((cell, ci) => {
                 const s = String(cell ?? '');
-                if (/surplus/i.test(s)) return `<td><span class="badge badge-green">${esc(s)}</span></td>`;
-                if (/overrun|deficit/i.test(s)) return `<td><span class="badge badge-red">${esc(s)}</span></td>`;
+                if (/surplus|in stock/i.test(s)) return `<td><span class="badge badge-green">${esc(s)}</span></td>`;
+                if (/overrun|deficit|order now|overdue/i.test(s)) return `<td><span class="badge badge-red">${esc(s)}</span></td>`;
+                if (/verify stock|plan reorder/i.test(s)) return `<td><span class="badge badge-amber">${esc(s)}</span></td>`;
                 return `<td>${ci === 0 ? `<strong>${esc(s)}</strong>` : esc(s)}</td>`;
               }).join('')}</tr>`).join('')}
             </tbody>
@@ -408,7 +925,6 @@
         const chip = document.createElement('button');
         chip.type = 'button';
         chip.className = 'kim-w-followup-chip';
-        chip.innerHTML = `<i class="fa-solid fa-sparkles" style="margin-right:4px; color:var(--brand-blue);"></i>${esc(q)}`;
         chip.innerHTML = `${esc(q)} <i class="fa-solid fa-arrow-right" style="margin-left:4px; font-size:9.5px; opacity:0.65;"></i>`;
         chip.addEventListener('click', () => sendMessage(q));
         el.appendChild(chip);
@@ -431,6 +947,7 @@
       const canvas = document.getElementById(canvasId);
       if (!canvas) return;
       const cType = widget.chartType === 'line' ? 'line' : (widget.chartType === 'doughnut' ? 'doughnut' : 'bar');
+      const unit = widget.unit || 'currency';
 
       const datasets = widget.datasets.map((ds, idx) => {
         const col = ds.color || defaultColors[idx % defaultColors.length];
@@ -473,7 +990,7 @@
         options: {
           responsive: true,
           maintainAspectRatio: false,
-          animation: { duration: 280 },
+          animation: { duration: 260 },
           interaction: { mode: 'index', intersect: false },
           plugins: {
             legend: {
@@ -483,13 +1000,7 @@
             },
             tooltip: {
               callbacks: {
-                label: (c) => {
-                  const val = Number(c.raw);
-                  if (Number.isFinite(val) && Math.abs(val) >= 1000) {
-                    return `${c.dataset.label || c.label}: ${formatCur(val)} (₹${Math.abs(val).toLocaleString('en-IN', { maximumFractionDigits: 0 })})`;
-                  }
-                  return `${c.dataset.label || c.label}: ${c.raw}`;
-                }
+                label: (c) => `${c.dataset.label || c.label}: ${formatChartVal(c.raw, unit)}`
               }
             }
           },
@@ -500,7 +1011,7 @@
               grid: { color: grid },
               ticks: {
                 font: { size: 10 },
-                callback: (v) => (Math.abs(v) >= 1000 ? formatCur(v) : v)
+                callback: (v) => formatChartVal(v, unit)
               }
             }
           }
@@ -517,6 +1028,10 @@
       api.switchView(act.payload.view);
     } else if (act.action === 'filter' && act.payload) {
       api.applyFilter(act.payload);
+      // If user clicked a filter button from full AI Chat tab, switch to overview so they see it
+      if (getDashboardState().activeView === 'ai-chat') {
+        api.switchView('overview');
+      }
       syncContextBar();
     }
   }
@@ -526,31 +1041,78 @@
     chatState.activeCharts = [];
   }
 
-  // ==================== RENDER MESSAGES & HISTORY ====================
+  // ==================== RENDER THREAD LISTS & MESSAGES ====================
   function renderHistory() {
-    const el = document.getElementById('kimAiHistory');
-    if (!el) return;
-    el.innerHTML = `<div class="kim-ai-history-head">Saved Conversations</div>` +
-      chatState.sessions.map(s => `
-        <button type="button" class="kim-ai-history-item ${s.id === chatState.activeSessionId ? 'active' : ''}" data-sid="${s.id}">
-          <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(s.title)}</span>
-          <span class="kim-ai-history-meta">${s.messages.length} msg${s.messages.length === 1 ? '' : 's'}</span>
-        </button>
-      `).join('');
+    const session = getActiveSession();
+    const titleEl = document.getElementById('gptActiveTitle');
+    if (titleEl) titleEl.textContent = session.title || 'KIM AI Copilot';
 
-    el.querySelectorAll('.kim-ai-history-item').forEach(btn => {
-      btn.addEventListener('click', () => {
-        chatState.activeSessionId = btn.getAttribute('data-sid');
-        renderHistory();
-        renderMessages();
+    // 1. Drawer history
+    const drawerHist = document.getElementById('kimAiHistory');
+    if (drawerHist) {
+      drawerHist.innerHTML = `<div class="kim-ai-history-head">Saved Conversations</div>` +
+        chatState.sessions.map(s => `
+          <button type="button" class="kim-ai-history-item ${s.id === chatState.activeSessionId ? 'active' : ''}" data-sid="${s.id}">
+            <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(s.title)}</span>
+            <span class="kim-ai-history-meta">${s.messages.length} msg${s.messages.length === 1 ? '' : 's'} • ${relativeTime(s.updatedAt)}</span>
+          </button>
+        `).join('');
+
+      drawerHist.querySelectorAll('.kim-ai-history-item').forEach(btn => {
+        btn.addEventListener('click', () => {
+          chatState.activeSessionId = btn.getAttribute('data-sid');
+          renderAllSurfaces();
+        });
       });
-    });
+    }
+
+    // 2. Full ChatGPT Sidebar Threads
+    const gptList = document.getElementById('gptThreadList');
+    if (gptList) {
+      const q = (chatState.threadSearch || '').trim().toLowerCase();
+      const filtered = q
+        ? chatState.sessions.filter(s => s.title.toLowerCase().includes(q) || s.messages.some(m => (m.content || '').toLowerCase().includes(q)))
+        : chatState.sessions;
+
+      if (!filtered.length) {
+        gptList.innerHTML = `<div class="kim-gpt-empty-threads">No matching conversations</div>`;
+        return;
+      }
+
+      gptList.innerHTML = `<div class="kim-gpt-threads-label">Recent Conversations (${filtered.length})</div>` +
+        filtered.map(s => `
+          <div class="kim-gpt-thread-row ${s.id === chatState.activeSessionId ? 'active' : ''}" data-sid="${s.id}">
+            <button type="button" class="kim-gpt-thread-btn" data-select-sid="${s.id}">
+              <i class="fa-regular fa-message"></i>
+              <div class="kim-gpt-thread-info">
+                <span class="kim-gpt-thread-title">${esc(s.title)}</span>
+                <span class="kim-gpt-thread-meta">${s.messages.length} msg${s.messages.length === 1 ? '' : 's'} • ${relativeTime(s.updatedAt)}</span>
+              </div>
+            </button>
+            <button type="button" class="kim-gpt-thread-del" data-del-sid="${s.id}" title="Delete conversation">
+              <i class="fa-regular fa-trash-can"></i>
+            </button>
+          </div>
+        `).join('');
+
+      gptList.querySelectorAll('[data-select-sid]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          chatState.activeSessionId = btn.getAttribute('data-select-sid');
+          renderAllSurfaces();
+        });
+      });
+      gptList.querySelectorAll('[data-del-sid]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          deleteSession(btn.getAttribute('data-del-sid'));
+        });
+      });
+    }
   }
 
   function renderAssistantBody(container, msg, chartQueue) {
     container.innerHTML = '';
 
-    // Pre-built offline structured reply or live LLM markdown+widget reply
     if (msg.structured && !msg.content) {
       const prose = document.createElement('div');
       prose.className = 'kim-msg-prose';
@@ -572,7 +1134,7 @@
       container.innerHTML = `
         <div class="kim-ai-thinking">
           <span class="kim-ai-dots"><span></span><span></span><span></span></span>
-          <span>Analyzing KIM fleet data &amp; building visual insights...</span>
+          <span>Analyzing 21-unit fleet, Exact HMR life &amp; ABP data…</span>
         </div>`;
       return;
     }
@@ -589,25 +1151,24 @@
       } else if (seg.kind === 'widget_loading' && msg.pending) {
         const sh = document.createElement('div');
         sh.className = 'kim-ai-thinking';
-        sh.innerHTML = `<span class="kim-ai-dots"><span></span><span></span><span></span></span><span>Rendering interactive visual card...</span>`;
+        sh.innerHTML = `<span class="kim-ai-dots"><span></span><span></span><span></span></span><span>Preparing visual insight…</span>`;
         container.appendChild(sh);
       }
     });
   }
 
-  function renderMessages() {
-    const el = document.getElementById('kimAiMessages');
-    if (!el) return;
-    destroyActiveCharts();
+  function renderMessagesInto(containerEl, surfaceTag, chartQueue) {
+    if (!containerEl) return;
     const session = getActiveSession();
 
     if (!session.messages.length) {
-      el.innerHTML = `
-        <div class="kim-ai-welcome">
+      const isFull = surfaceTag === 'gpt';
+      containerEl.innerHTML = `
+        <div class="kim-ai-welcome ${isFull ? 'full-gpt' : ''}">
           <div class="kim-ai-welcome-orb"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
-          <h3>Ask KIM AI Copilot</h3>
-          <p>Real-time executive intelligence grounded in all 13 Komatsu fleet units, 1,579 monthly SMR logs, 6,320 spares PO lines, contractual slabs, and VMI stock status.</p>
-          <div class="kim-ai-starter-grid">
+          <h3>${isFull ? 'How can I help with KIM Fleet today?' : 'Ask KIM AI Copilot'}</h3>
+          <p>Grounded in all <strong>21 Komatsu units</strong> (13 Old + 8 New), <strong>8,409 PO lines</strong>, <strong>448 Exact-HMR materials</strong>, <strong>SAP UMC codes</strong>, and the <strong>v2.0 3-Pillar ABP Forecast Engine</strong>. Type or tap the mic to talk naturally.</p>
+          <div class="kim-ai-starter-grid ${isFull ? 'cols-3' : ''}">
             ${STARTER_PROMPTS.map((sp, idx) => `
               <button type="button" class="kim-ai-starter-card" data-starter="${idx}">
                 <span class="kim-ai-starter-tag"><i class="fa-solid ${sp.icon}"></i> ${esc(sp.tag)}</span>
@@ -617,7 +1178,7 @@
           </div>
         </div>
       `;
-      el.querySelectorAll('.kim-ai-starter-card').forEach(btn => {
+      containerEl.querySelectorAll('.kim-ai-starter-card').forEach(btn => {
         btn.addEventListener('click', () => {
           const sp = STARTER_PROMPTS[Number(btn.getAttribute('data-starter'))];
           if (sp) sendMessage(sp.text);
@@ -626,8 +1187,7 @@
       return;
     }
 
-    el.innerHTML = '';
-    const chartQueue = [];
+    containerEl.innerHTML = '';
 
     session.messages.forEach((msg, idx) => {
       const row = document.createElement('div');
@@ -652,10 +1212,15 @@
         contentWrap.appendChild(bodyDiv);
 
         if (!msg.pending) {
+          const msgKey = `${session.id}_${idx}`;
+          const isSpeakingThis = voiceState.speaking && voiceState.speakingMsgKey === msgKey;
           const tools = document.createElement('div');
           tools.className = 'kim-msg-tools';
           tools.innerHTML = `
             <button type="button" class="kim-msg-tool-btn" data-act="copy"><i class="fa-regular fa-copy"></i> Copy</button>
+            <button type="button" class="kim-msg-tool-btn ${isSpeakingThis ? 'active-voice' : ''}" data-act="speak" data-msg-key="${esc(msgKey)}">
+              <i class="fa-solid ${isSpeakingThis ? 'fa-stop' : 'fa-volume-high'}"></i> ${isSpeakingThis ? 'Stop' : 'Listen'}
+            </button>
             ${idx === session.messages.length - 1 ? `<button type="button" class="kim-msg-tool-btn" data-act="regen"><i class="fa-solid fa-rotate-right"></i> Regenerate</button>` : ''}
             <span class="kim-msg-source-tag">${esc(msg.model || 'Verified Data')}</span>
           `;
@@ -665,6 +1230,7 @@
             e.currentTarget.innerHTML = `<i class="fa-solid fa-check"></i> Copied`;
             setTimeout(() => { e.currentTarget.innerHTML = `<i class="fa-regular fa-copy"></i> Copy`; }, 1400);
           });
+          tools.querySelector('[data-act="speak"]')?.addEventListener('click', () => speakMessage(msg, msgKey));
           tools.querySelector('[data-act="regen"]')?.addEventListener('click', () => regenerateLast());
           contentWrap.appendChild(tools);
         }
@@ -673,21 +1239,58 @@
         row.appendChild(contentWrap);
       }
 
-      el.appendChild(row);
+      containerEl.appendChild(row);
     });
-
-    instantiateQueuedCharts(chartQueue);
-    el.scrollTop = el.scrollHeight;
   }
 
-  // ==================== STREAMING REQUEST + INSTANT FALLBACK ====================
-  function updateSendButton() {
-    const btn = document.getElementById('kimAiSendBtn');
-    const icon = document.getElementById('kimAiSendIcon');
-    if (!btn || !icon) return;
-    btn.classList.toggle('stop', chatState.streaming);
-    btn.title = chatState.streaming ? 'Stop generating' : 'Send message';
-    icon.className = chatState.streaming ? 'fa-solid fa-stop' : 'fa-solid fa-arrow-up';
+  function scrollStreamsToBottom() {
+    const dEl = document.getElementById('kimAiMessages');
+    if (dEl) dEl.scrollTop = dEl.scrollHeight;
+    const gWrap = document.getElementById('gptMessagesWrap');
+    if (gWrap) gWrap.scrollTop = gWrap.scrollHeight;
+  }
+
+  function renderMessages() {
+    destroyActiveCharts();
+    const chartQueue = [];
+    const activeView = getDashboardState().activeView;
+
+    // Only instantiate Chart.js on visible containers so Chart.js measures real canvas sizes
+    const drawerEl = document.getElementById('kimAiMessages');
+    const gptEl = document.getElementById('gptMessages');
+
+    if (activeView === 'ai-chat') {
+      renderMessagesInto(gptEl, 'gpt', chartQueue);
+      if (drawerEl && chatState.open) renderMessagesInto(drawerEl, 'drawer', chartQueue);
+    } else {
+      renderMessagesInto(drawerEl, 'drawer', chartQueue);
+      if (gptEl) renderMessagesInto(gptEl, 'gpt', []);
+    }
+
+    instantiateQueuedCharts(chartQueue);
+    scrollStreamsToBottom();
+  }
+
+  function renderAllSurfaces() {
+    renderHistory();
+    renderMessages();
+    updateVoiceUI();
+  }
+
+  // ==================== STREAMING REQUEST + ORGANIC FALLBACK ====================
+  function updateSendButtons() {
+    const pairs = [
+      ['kimAiSendBtn', 'kimAiSendIcon'],
+      ['btnGptSend', 'gptSendIcon']
+    ];
+    pairs.forEach(([bId, iId]) => {
+      const btn = document.getElementById(bId);
+      const icon = document.getElementById(iId);
+      if (!btn || !icon) return;
+      btn.classList.toggle('stop', chatState.streaming);
+      btn.title = chatState.streaming ? 'Stop generating' : 'Send message';
+      icon.className = chatState.streaming ? 'fa-solid fa-stop' : 'fa-solid fa-arrow-up';
+    });
   }
 
   function stopStreaming() {
@@ -696,11 +1299,12 @@
       chatState.abortCtrl = null;
     }
     chatState.streaming = false;
-    updateSendButton();
+    updateSendButtons();
   }
 
   function regenerateLast() {
     if (chatState.streaming) return;
+    stopSpeaking();
     const session = getActiveSession();
     if (session.messages.length >= 2 && session.messages[session.messages.length - 1].role === 'assistant') {
       session.messages.pop();
@@ -717,39 +1321,41 @@
       return;
     }
 
-    const inputEl = document.getElementById('kimAiInput');
-    if (inputEl) {
-      inputEl.value = '';
-      inputEl.style.height = 'auto';
-    }
+    stopSpeaking();
+
+    ['kimAiInput', 'gptInput'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.value = '';
+        el.style.height = 'auto';
+      }
+    });
 
     const session = getActiveSession();
     if (!session.messages.length) {
-      session.title = text.length > 42 ? text.slice(0, 42) + '…' : text;
+      session.title = text.length > 44 ? text.slice(0, 44) + '…' : text;
     }
     session.updatedAt = Date.now();
     session.messages.push({ role: 'user', content: text });
 
     const assistantMsg = { role: 'assistant', content: '', pending: true, model: '' };
     session.messages.push(assistantMsg);
-    renderHistory();
-    renderMessages();
+    const msgIdx = session.messages.length - 1;
+    renderAllSurfaces();
 
     chatState.streaming = true;
-    updateSendButton();
+    updateSendButtons();
 
     const activeState = getDashboardState();
     const grounded = window.KIM_QUERY_ENGINE
       ? window.KIM_QUERY_ENGINE.buildGroundedPayload(text, activeState)
       : {};
 
-    // Build compact message history for API
     const apiMessages = session.messages
       .slice(0, -1)
       .slice(-8)
       .map(m => ({ role: m.role, content: m.content || m.structured?.markdown || '' }));
 
-    const msgContainer = document.getElementById('kimAiMessages');
     let lastRenderTs = 0;
 
     try {
@@ -795,7 +1401,7 @@
               const now = performance.now();
               if (now - lastRenderTs > 65) {
                 lastRenderTs = now;
-                renderLiveStreamingBubble(assistantMsg, msgContainer);
+                renderLiveStreamingBubble(assistantMsg);
               }
             } else if (evt.done) {
               assistantMsg.model = evt.model || 'Gemini Live';
@@ -819,7 +1425,6 @@
         assistantMsg.pending = false;
         if (!assistantMsg.content) assistantMsg.content = '_Generation stopped._';
       } else {
-        // Seamless instant deterministic fallback with rich visual templates!
         const fallback = window.KIM_QUERY_ENGINE
           ? window.KIM_QUERY_ENGINE.buildOfflineVisualAnswer(text, activeState)
           : { markdown: 'Unable to reach AI service right now.', widgets: [], followUps: [] };
@@ -831,18 +1436,21 @@
     } finally {
       chatState.streaming = false;
       chatState.abortCtrl = null;
-      updateSendButton();
+      updateSendButtons();
       saveSessions();
-      renderMessages();
+      renderAllSurfaces();
+
+      const shouldAutoSpeak = voiceState.autoSpeak || voiceState.handsFree || chatState.pendingAutoSpeak;
+      chatState.pendingAutoSpeak = false;
+      if (shouldAutoSpeak && !assistantMsg.pending) {
+        speakMessage(assistantMsg, `${session.id}_${msgIdx}`);
+      }
     }
   }
 
-  function renderLiveStreamingBubble(msg, scrollContainer) {
-    const lastRow = scrollContainer?.querySelector('.kim-msg.assistant:last-child .kim-msg-body');
-    if (!lastRow) return;
-    // During active streaming, render prose & loading indicator cleanly without churning Chart.js every 65ms
+  function renderLiveStreamingBubble(msg) {
     const segments = parseAssistantContent(msg.content || '');
-    const htmlParts = segments.map(seg => {
+    const html = segments.map(seg => {
       if (seg.kind === 'prose') return `<div class="kim-msg-prose">${renderSimpleMarkdown(seg.text)}</div>`;
       if (seg.kind === 'widget' && seg.data?.type === 'kpi_grid') {
         return `<div class="kim-w-kpi-grid">${(seg.data.items || []).map(it => `
@@ -852,21 +1460,37 @@
             ${it.sub ? `<div class="kim-w-kpi-sub">${esc(it.sub)}</div>` : ''}
           </div>`).join('')}</div>`;
       }
-      return `<div class="kim-ai-thinking"><span class="kim-ai-dots"><span></span><span></span><span></span></span><span>Preparing visual ${esc(seg.data?.type || 'widget')}...</span></div>`;
+      return `<div class="kim-ai-thinking"><span class="kim-ai-dots"><span></span><span></span><span></span></span><span>Building ${esc(seg.data?.type || 'visual')}…</span></div>`;
+    }).join('');
+
+    ['kimAiMessages', 'gptMessages'].forEach(id => {
+      const lastRow = document.querySelector(`#${id} .kim-msg.assistant:last-child .kim-msg-body`);
+      if (lastRow) lastRow.innerHTML = html;
     });
-    lastRow.innerHTML = htmlParts.join('');
-    scrollContainer.scrollTop = scrollContainer.scrollHeight;
+    scrollStreamsToBottom();
   }
 
-  // ==================== OPEN / CLOSE / EXPAND ====================
+  // ==================== OPEN / CLOSE / EXPAND / FULL TAB ====================
   function setOpen(flag) {
+    if (flag && getDashboardState().activeView === 'ai-chat') {
+      document.getElementById('gptInput')?.focus();
+      return;
+    }
     chatState.open = flag;
     document.getElementById('kimAiPanel')?.classList.toggle('open', flag);
     document.getElementById('kimAiFab')?.classList.toggle('hidden', flag);
     document.getElementById('kimAiBackdrop')?.classList.toggle('open', flag && chatState.expanded);
     if (flag) {
       syncContextBar();
+      renderAllSurfaces();
       setTimeout(() => document.getElementById('kimAiInput')?.focus(), 180);
+    }
+  }
+
+  function openFullChatTab() {
+    setOpen(false);
+    if (window.__KIM_DASHBOARD_API?.switchView) {
+      window.__KIM_DASHBOARD_API.switchView('ai-chat');
     }
   }
 
@@ -885,29 +1509,13 @@
     });
   }
 
-  function bindChatbotEvents() {
-    document.getElementById('btnOpenKimAi')?.addEventListener('click', () => setOpen(!chatState.open));
-    document.getElementById('kimAiFab')?.addEventListener('click', () => setOpen(true));
-    document.getElementById('btnKimClose')?.addEventListener('click', () => setOpen(false));
-    document.getElementById('kimAiBackdrop')?.addEventListener('click', () => setExpanded(false));
-    document.getElementById('btnKimExpand')?.addEventListener('click', () => setExpanded(!chatState.expanded));
-    document.getElementById('btnKimNewChat')?.addEventListener('click', () => {
-      stopStreaming();
-      createNewSession(true);
-      document.getElementById('kimAiInput')?.focus();
-    });
-    document.getElementById('btnKimHistory')?.addEventListener('click', (e) => {
-      chatState.historyOpen = !chatState.historyOpen;
-      document.getElementById('kimAiHistory')?.classList.toggle('open', chatState.historyOpen);
-      e.currentTarget.classList.toggle('active', chatState.historyOpen);
-    });
-
-    const inputEl = document.getElementById('kimAiInput');
-    const sendBtn = document.getElementById('kimAiSendBtn');
+  function bindAutoResizeComposer(inputId, sendBtnId) {
+    const inputEl = document.getElementById(inputId);
+    const sendBtn = document.getElementById(sendBtnId);
 
     inputEl?.addEventListener('input', () => {
       inputEl.style.height = 'auto';
-      inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + 'px';
+      inputEl.style.height = Math.min(inputEl.scrollHeight, 150) + 'px';
     });
 
     inputEl?.addEventListener('keydown', (e) => {
@@ -921,24 +1529,125 @@
       if (chatState.streaming) stopStreaming();
       else sendMessage(inputEl?.value);
     });
+  }
 
-    // Keyboard shortcut: Esc closes drawer
-    window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && chatState.open) setOpen(false);
+  function bindChatbotEvents() {
+    // Drawer triggers
+    document.getElementById('btnOpenKimAi')?.addEventListener('click', () => {
+      if (getDashboardState().activeView === 'ai-chat') {
+        document.getElementById('gptInput')?.focus();
+      } else {
+        setOpen(!chatState.open);
+      }
+    });
+    document.getElementById('kimAiFab')?.addEventListener('click', () => setOpen(true));
+    document.getElementById('btnKimClose')?.addEventListener('click', () => setOpen(false));
+    document.getElementById('kimAiBackdrop')?.addEventListener('click', () => setExpanded(false));
+    document.getElementById('btnKimExpand')?.addEventListener('click', () => setExpanded(!chatState.expanded));
+    document.getElementById('btnKimOpenFullTab')?.addEventListener('click', openFullChatTab);
+    document.getElementById('btnDrawerFullLink')?.addEventListener('click', openFullChatTab);
+    document.getElementById('btnKimNewChat')?.addEventListener('click', () => {
+      stopStreaming();
+      stopSpeaking();
+      createNewSession(true);
+      document.getElementById('kimAiInput')?.focus();
+    });
+    document.getElementById('btnKimHistory')?.addEventListener('click', (e) => {
+      chatState.historyOpen = !chatState.historyOpen;
+      document.getElementById('kimAiHistory')?.classList.toggle('open', chatState.historyOpen);
+      e.currentTarget.classList.toggle('active', chatState.historyOpen);
     });
 
-    // Keep context bar synced whenever dashboard filters change
+    // Full ChatGPT Tab triggers
+    document.getElementById('btnGptNewChat')?.addEventListener('click', () => {
+      stopStreaming();
+      stopSpeaking();
+      createNewSession(true);
+      document.getElementById('gptInput')?.focus();
+    });
+    document.getElementById('btnGptToggleSide')?.addEventListener('click', () => {
+      chatState.gptSidebarOpen = !chatState.gptSidebarOpen;
+      document.getElementById('kimGptShell')?.classList.toggle('sidebar-collapsed', !chatState.gptSidebarOpen);
+    });
+    document.getElementById('gptSearchThreads')?.addEventListener('input', (e) => {
+      chatState.threadSearch = e.target.value || '';
+      renderHistory();
+    });
+
+    // Voice triggers (both surfaces)
+    document.getElementById('btnGptMic')?.addEventListener('click', () => toggleListening('gpt'));
+    document.getElementById('btnDrawerMic')?.addEventListener('click', () => toggleListening('drawer'));
+
+    const toggleAutoSpeak = () => {
+      voiceState.autoSpeak = !voiceState.autoSpeak;
+      if (!voiceState.autoSpeak) stopSpeaking();
+      saveVoicePrefs();
+      updateVoiceUI();
+    };
+    document.getElementById('btnGptAutoSpeak')?.addEventListener('click', toggleAutoSpeak);
+    document.getElementById('btnDrawerAutoSpeak')?.addEventListener('click', toggleAutoSpeak);
+
+    document.getElementById('btnGptVoiceMode')?.addEventListener('click', () => {
+      voiceState.handsFree = !voiceState.handsFree;
+      if (voiceState.handsFree) {
+        voiceState.autoSpeak = true;
+        saveVoicePrefs();
+        updateVoiceUI();
+        if (!voiceState.listening) toggleListening('gpt');
+      } else {
+        stopListening(false);
+        stopSpeaking();
+        updateVoiceUI();
+      }
+    });
+
+    document.getElementById('gptVoiceLang')?.addEventListener('change', (e) => {
+      voiceState.lang = e.target.value || 'en-IN';
+      saveVoicePrefs();
+      updateVoiceUI();
+    });
+
+    // Composers
+    bindAutoResizeComposer('kimAiInput', 'kimAiSendBtn');
+    bindAutoResizeComposer('gptInput', 'btnGptSend');
+
+    // Keyboard shortcuts
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (voiceState.listening) stopListening(false);
+        else if (chatState.open) setOpen(false);
+      }
+    });
+
+    // Sync context bar on dashboard updates
     window.addEventListener('kim-dashboard-updated', () => {
       syncContextBar();
     });
+
+    // Warm up speechSynthesis voices list
+    if (voiceState.ttsSupported && typeof window.speechSynthesis.onvoiceschanged !== 'undefined') {
+      window.speechSynthesis.onvoiceschanged = () => {};
+    }
   }
 
+  window.KIM_AI_CHAT = {
+    onViewActivated: () => {
+      if (chatState.open) setOpen(false);
+      syncContextBar();
+      renderAllSurfaces();
+      setTimeout(() => document.getElementById('gptInput')?.focus(), 100);
+    },
+    openDrawer: () => setOpen(true),
+    sendMessage
+  };
+
   window.addEventListener('DOMContentLoaded', () => {
-    mountUI();
+    loadVoicePrefs();
+    mountFullChatTab();
+    mountDrawerUI();
     loadSessions();
     bindChatbotEvents();
-    renderHistory();
-    renderMessages();
+    renderAllSurfaces();
     syncContextBar();
     checkServerHealth();
   });
