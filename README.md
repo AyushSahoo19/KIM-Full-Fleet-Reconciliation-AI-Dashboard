@@ -86,6 +86,7 @@ flowchart LR
 | Document | Purpose |
 |---|---|
 | **[AGENTS.md](AGENTS.md)** | Master context, verified invariants, folder map & guardrails for coding agents |
+| **[knowledge/README.md](knowledge/README.md)** | Complete Formula & Methodology Knowledge Base (CAP Reconciliation, ABP Forecast & Backtest, Material Life Benchmarks, 21-Unit Fleet Coverage) |
 | **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | System architecture, script load order, global JS bridges & AI widget protocol |
 | **[docs/DATA_PIPELINE.md](docs/DATA_PIPELINE.md)** | Excel → Python ETL → `dashboard_data.js` workflow, JSON schema & contractual rate tables |
 | **[docs/MODULE_GUIDE.md](docs/MODULE_GUIDE.md)** | File-by-file module guide, DOM IDs, state keys & where to edit what |

@@ -64,6 +64,9 @@ Source of truth: `data/raw/Final Fund Vs Invoicing -Komatsu Old fleet- KIM_31.10
 │       ├── ai/
 │       │   ├── ai_trend_planner.js      # AI Trend & Next-Slab Spare Planner (Modules A–E, 21 units + life hints)
 │       │   ├── material_life_tracker.js # Material Life Tracking (HMR & Days), Sub-Category & VMI Reorder Planner
+│       │   ├── fleet_material_consumption.js # Fleet & Machine Slab Breakdown, Slide-Over Sub-Cat Drawer & Life Benchmark
+│       │   ├── part_life_explorer.js    # Dedicated Part Life Tab — Machine-to-Machine & Slab Life Benchmarks
+│       │   ├── abp_forecast_engine.js   # Unified ABP & Next-Slab Forecast, Backtest (99.5% match) & Procurement VMI
 │       │   ├── recon_query_engine.js    # <5ms local deterministic grounding & offline visual answers
 │       │   └── chatbot.js               # KIM AI Copilot UI, SSE parser & Chart.js/table widget renderer
 │       └── enterprise/
@@ -86,6 +89,13 @@ Source of truth: `data/raw/Final Fund Vs Invoicing -Komatsu Old fleet- KIM_31.10
 │   ├── DATA_PIPELINE.md                 # How to update Excel data, JSON schema & edge cases
 │   ├── MODULE_GUIDE.md                  # DOM IDs, functions & "which file owns what" lookup
 │   └── DEPLOYMENT.md                    # Local dev, GitHub, Vercel env vars & QA checks
+│
+├── knowledge/                           # Mathematical formulas, forecasting logic & domain rules
+│   ├── README.md                        # Knowledge Base index & verified 21-unit dataset invariants
+│   ├── CAP_RECONCILIATION_FORMULAS.md   # Contractual slab steps, CAP Fund formula, variance & utilization %
+│   ├── ABP_FORECAST_AND_PROCUREMENT.md  # 4-step ABP engine, burn calibration, 99.5% backtest & VMI formulas
+│   ├── MATERIAL_LIFE_AND_BENCHMARKS.md  # Exact/SMR-Derived HMR, event clustering & machine-wise benchmarks
+│   └── FLEET_COVERAGE_AND_DATA_RULES.md # 21-unit register, Old vs. New sheet coverage & retired 60243 rule
 │
 ├── bi/                                  # Companion Power BI (.pbix), SVG canvases & PPTX deck
 └── comms/                               # Stakeholder rich-HTML email template (email_draft.html)
