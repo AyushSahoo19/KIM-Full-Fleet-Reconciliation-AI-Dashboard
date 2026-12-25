@@ -3341,12 +3341,58 @@ IMPORTANT FORMAT INSTRUCTION: Output clean, well-structured Markdown headings an
     }
   }
 
+  function runEngineForScope(opts = {}) {
+    const snap = {
+      fleet: abpState.fleet,
+      cohort: abpState.cohort,
+      mc: abpState.mc,
+      horizon: abpState.horizon,
+      burnMode: abpState.burnMode,
+      runHrsPct: abpState.runHrsPct,
+      fxPct: abpState.fxPct,
+      procSpendCat: abpState.procSpendCat,
+      procSubCat: abpState.procSubCat,
+      procDriver: abpState.procDriver,
+      procAction: abpState.procAction,
+      procSearch: abpState.procSearch
+    };
+    try {
+      if (opts.fleet !== undefined) abpState.fleet = opts.fleet;
+      if (opts.cohort !== undefined) abpState.cohort = opts.cohort;
+      if (opts.mc !== undefined) abpState.mc = opts.mc;
+      if (opts.horizon !== undefined) abpState.horizon = opts.horizon;
+      if (opts.burnMode !== undefined) abpState.burnMode = opts.burnMode;
+      if (opts.runHrsPct !== undefined) abpState.runHrsPct = opts.runHrsPct;
+      if (opts.fxPct !== undefined) abpState.fxPct = opts.fxPct;
+      abpState.procSpendCat = opts.procSpendCat || 'ALL';
+      abpState.procSubCat = opts.procSubCat || 'ALL';
+      abpState.procDriver = opts.procDriver || 'ALL';
+      abpState.procAction = opts.procAction || 'ALL';
+      abpState.procSearch = opts.procSearch || '';
+      return computeAbpEngine();
+    } finally {
+      Object.assign(abpState, snap);
+    }
+  }
+
+  function exportWorkbookForScope(res, scopeTag, aiText = '') {
+    const prevAi = abpState.lastAiPlanText;
+    if (aiText) abpState.lastAiPlanText = aiText;
+    try {
+      exportAbpExcelWorkbook(res, scopeTag, Boolean(aiText));
+    } finally {
+      abpState.lastAiPlanText = prevAi;
+    }
+  }
+
   window.KIM_ABP_FORECAST = {
     render,
     syncFromDashboard,
     onViewActivated: () => { render(); resizeCharts(); },
     resizeCharts,
-    getCopilotAbpContext
+    getCopilotAbpContext,
+    runEngineForScope,
+    exportWorkbookForScope
   };
 
   window.addEventListener('DOMContentLoaded', () => {

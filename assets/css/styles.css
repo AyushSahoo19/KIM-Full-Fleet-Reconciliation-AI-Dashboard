@@ -3737,3 +3737,17 @@ body.dark-mode .fc-subtab-btn:hover {
   border-bottom: 1px solid var(--border-light);
   flex-shrink: 0;
 }
+
+/* Subtle preview pill for New Studio UI in classic topbar */
+.nav-btn.studio-preview-btn {
+  background: rgba(10, 132, 255, 0.22);
+  border-color: rgba(96, 165, 250, 0.45);
+  color: #e0f2fe;
+  font-weight: 700;
+  text-decoration: none;
+}
+.nav-btn.studio-preview-btn:hover {
+  background: #0A84FF;
+  border-color: #0A84FF;
+  color: #ffffff;
+}

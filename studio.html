@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KIM CAP Studio — Tata Steel Khondbond Iron Mine</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <link rel="stylesheet" href="assets/css/studio.css?v=1.0" />
+</head>
+<body>
+  <div class="st-shell" id="stShell">
+
+    <!-- ==================== FIXED WHITE SIDEBAR (HRG DESIGN) ==================== -->
+    <aside class="st-sidebar" id="stSidebar" aria-label="Primary Navigation">
+      <div class="st-brand-row">
+        <a href="studio.html" class="st-brand-lockup">
+          <span class="st-brand-ring" aria-hidden="true"></span>
+          <span class="st-brand-word">KIM <span class="st-brand-sub">CAP</span></span>
+        </a>
+        <button type="button" class="st-icon-ghost" id="btnStCloseSide" title="Collapse sidebar">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <nav class="st-nav-section" id="stNavList">
+        <button type="button" class="st-nav-item active" data-stview="overview">
+          <span class="st-nav-item-left"><i class="fa-solid fa-chart-pie"></i><span>Overview</span></span>
+          <span class="st-count-pill" id="navCntOverview">21</span>
+        </button>
+        <button type="button" class="st-nav-item" data-stview="analytics">
+          <span class="st-nav-item-left"><i class="fa-solid fa-chart-column"></i><span>Slab &amp; Year</span></span>
+          <span class="st-count-pill" id="navCntSlabs">9</span>
+        </button>
+        <button type="button" class="st-nav-item" data-stview="part-life">
+          <span class="st-nav-item-left"><i class="fa-solid fa-heart-pulse"></i><span>Part Life</span></span>
+          <span class="st-count-pill" id="navCntLife">448</span>
+        </button>
+        <button type="button" class="st-nav-item" data-stview="fleet-consumption">
+          <span class="st-nav-item-left"><i class="fa-solid fa-cubes-stacked"></i><span>Fleet Consumption</span></span>
+          <span class="st-count-pill" id="navCntFleets">6</span>
+        </button>
+        <button type="button" class="st-nav-item" data-stview="abp">
+          <span class="st-nav-item-left"><i class="fa-solid fa-wand-magic-sparkles"></i><span>ABP Planner</span></span>
+          <span class="st-count-pill dark" id="navCntAbp">67</span>
+        </button>
+      </nav>
+
+      <div class="st-nav-divider"></div>
+
+      <div class="st-nav-section">
+        <div class="st-nav-label">Intelligence</div>
+        <button type="button" class="st-nav-item" data-stview="ai-chat">
+          <span class="st-nav-item-left"><i class="fa-solid fa-comments"></i><span>KIM AI Chat</span></span>
+          <span class="st-count-pill green" id="navAiBadge">Voice</span>
+        </button>
+        <a href="index.html" class="st-nav-item" title="Switch back to Classic Full Dashboard">
+          <span class="st-nav-item-left"><i class="fa-solid fa-arrow-left"></i><span>Classic Dashboard</span></span>
+          <i class="fa-solid fa-chevron-right" style="font-size:10px; opacity:0.5;"></i>
+        </a>
+        <a href="enterprise.html" class="st-nav-item" title="Open Enterprise Suite (SLA, VMI Heatmap, Monte Carlo)">
+          <span class="st-nav-item-left"><i class="fa-solid fa-shield-halved"></i><span>Enterprise Suite</span></span>
+          <i class="fa-solid fa-chevron-right" style="font-size:10px; opacity:0.5;"></i>
+        </a>
+      </div>
+
+      <div class="st-sidebar-tip">
+        <i class="fa-solid fa-circle-info st-tip-icon"></i>
+        <div class="st-tip-text">
+          <strong>21 Komatsu Units</strong> • 99.85% Exact HMR &amp; SAP UMC • ABP v2.0 Engine
+        </div>
+        <button type="button" class="st-tip-link" id="btnSideQuickExcel">
+          Export ABP Excel <i class="fa-solid fa-chevron-right" style="font-size:9px;"></i>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ==================== MAIN FLUID CANVAS ==================== -->
+    <main class="st-main">
+
+      <!-- Lightweight Transparent Topbar -->
+      <header class="st-topbar">
+        <div class="st-topbar-left">
+          <button type="button" class="st-icon-ghost" id="btnStMenu" title="Toggle navigation sidebar">
+            <i class="fa-solid fa-bars"></i>
+          </button>
+          <div class="st-hist-group">
+            <button type="button" class="st-hist-btn" id="btnStBack" title="Back" disabled><i class="fa-solid fa-chevron-left"></i></button>
+            <button type="button" class="st-hist-btn" id="btnStForward" title="Forward" disabled><i class="fa-solid fa-chevron-right"></i></button>
+          </div>
+          <h1 class="st-page-title" id="stPageTitle">Overview</h1>
+          <span class="st-scope-pill" id="stScopeBadge">All 21 Units</span>
+        </div>
+
+        <div class="st-topbar-right">
+          <div class="st-search-box">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="text" class="st-search-input" id="stGlobalSearch" placeholder="Search unit, part, SAP UMC..." />
+          </div>
+          <button type="button" class="st-btn-ghost" id="btnStCurrency" title="Switch currency format (Millions vs Crore/Lakh)">
+            <i class="fa-solid fa-indian-rupee-sign"></i> <span id="stCurLbl">₹M</span>
+          </button>
+          <button type="button" class="st-btn-primary" id="btnStAskAi">
+            <i class="fa-solid fa-wand-magic-sparkles"></i> <span>Ask KIM AI</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Compact Single-Row Filter Strip (Hidden on AI Chat Tab) -->
+      <section class="st-card st-filter-card" id="stGlobalFilterBar" aria-label="Global Fleet Filters">
+        <div class="st-filter-left">
+          <div class="st-seg" id="stCohortSeg">
+            <button type="button" class="st-seg-btn active" data-coh="ALL">All (21)</button>
+            <button type="button" class="st-seg-btn" data-coh="Old Fleet">Old (13)</button>
+            <button type="button" class="st-seg-btn" data-coh="New Fleet">New (8)</button>
+          </div>
+          <div class="st-pill-strip" id="stEquipPills"></div>
+        </div>
+        <div class="st-filter-right">
+          <select id="stMcSelect" class="st-select" title="Filter by Machine Serial No.">
+            <option value="ALL">All Machines</option>
+          </select>
+          <select id="stYearSelect" class="st-select" title="Filter by Operating Year">
+            <option value="ALL">All Years</option>
+          </select>
+          <select id="stSlabSelect" class="st-select" title="Filter by HMR Slab">
+            <option value="ALL">All Slabs</option>
+          </select>
+          <button type="button" class="st-icon-ghost" id="btnStReset" title="Reset all filters">
+            <i class="fa-solid fa-rotate-left"></i>
+          </button>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 1: OVERVIEW ==================== -->
+      <section class="st-view active" id="stView-overview">
+        <div class="st-card st-kpi-strip" id="stOverviewKpis"></div>
+
+        <div class="st-card st-card-pad">
+          <div class="st-card-head">
+            <div>
+              <h2 class="st-card-title">CAP Fund vs. FMC Spend</h2>
+              <div class="st-card-sub">Click any bar to inspect machine &amp; material breakdown</div>
+            </div>
+            <div class="st-seg" id="stOvTrendSeg">
+              <button type="button" class="st-seg-btn active" data-ovmode="year">By Year</button>
+              <button type="button" class="st-seg-btn" data-ovmode="slab">By Slab</button>
+            </div>
+          </div>
+          <div class="st-chart-stage"><canvas id="stChartOvTrend"></canvas></div>
+        </div>
+
+        <div class="st-grid-asym">
+          <div class="st-card st-card-pad">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title">Fleet &amp; Category Mix</h2>
+                <div class="st-card-sub">Click any fleet bar to filter</div>
+              </div>
+              <div class="st-seg" id="stOvDonutSeg">
+                <button type="button" class="st-seg-btn active" data-ovdon="cat">Spend Mix</button>
+                <button type="button" class="st-seg-btn" data-ovdon="fund">CAP Fund</button>
+              </div>
+            </div>
+            <div class="st-grid-2" style="align-items:center;">
+              <div class="st-chart-stage xs"><canvas id="stChartOvDonut"></canvas></div>
+              <div class="st-bar-list" id="stOvFleetBars"></div>
+            </div>
+          </div>
+
+          <div class="st-card st-card-pad">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title">Active Fleet Register</h2>
+                <div class="st-card-sub">Click any unit to inspect its ABP &amp; slab plan</div>
+              </div>
+              <span class="st-badge neutral" id="stOvUnitCount">21 Units</span>
+            </div>
+            <div class="st-table-wrap" style="max-height:290px;">
+              <table class="st-table">
+                <thead>
+                  <tr>
+                    <th>Machine</th>
+                    <th class="num">CAP Fund</th>
+                    <th class="num">FMC Spend</th>
+                    <th class="num">Net Balance</th>
+                  </tr>
+                </thead>
+                <tbody id="stTbodyOvUnits"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: SLAB & YEAR ==================== -->
+      <section class="st-view" id="stView-analytics">
+        <div class="st-card st-kpi-strip" id="stSyKpis"></div>
+
+        <div class="st-card st-card-pad">
+          <div class="st-card-head">
+            <div>
+              <h2 class="st-card-title" id="stSyMainTitle">Slab-Wise Consumption &amp; CAP Fund</h2>
+              <div class="st-card-sub">Click any slab bar to inspect sub-categories &amp; materials below</div>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <div class="st-seg" id="stSyModeSeg">
+                <button type="button" class="st-seg-btn active" data-symode="slab">Slab Analysis</button>
+                <button type="button" class="st-seg-btn" data-symode="year">Year-wise CAP</button>
+              </div>
+              <button type="button" class="st-btn-ghost sm" id="btnStSyTableToggle">
+                <i class="fa-solid fa-table"></i> <span>Table</span>
+              </button>
+            </div>
+          </div>
+          <div class="st-chart-stage"><canvas id="stChartSyMain"></canvas></div>
+          <div class="st-table-wrap" id="stSyCalcWrap" style="display:none; max-height:260px; margin-top:14px;">
+            <table class="st-table">
+              <thead>
+                <tr>
+                  <th>Period</th>
+                  <th class="num">Run Hrs</th>
+                  <th class="num">CAP Fund</th>
+                  <th class="num">FMC</th>
+                  <th class="num">Non-Cap</th>
+                  <th class="num">GET</th>
+                  <th class="num">Net CAP</th>
+                </tr>
+              </thead>
+              <tbody id="stTbodySyCalc"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="st-grid-asym-r">
+          <div class="st-card st-card-pad">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title">Select Slab</h2>
+                <div class="st-card-sub">Pick a slab to view spare sub-categories</div>
+              </div>
+            </div>
+            <div class="st-bar-list" id="stSySlabList"></div>
+          </div>
+
+          <div class="st-card st-card-pad">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title" id="stSyDrillTitle">Slab Breakdown</h2>
+                <div class="st-card-sub">Click any material to inspect its Part Life across machines</div>
+              </div>
+              <input type="text" class="st-search-input" id="stSyMatSearch" style="width:190px; height:32px; padding-left:12px; font-size:12px;" placeholder="Filter part or SAP UMC..." />
+            </div>
+            <div class="st-bar-list" id="stSySubCats" style="margin-bottom:14px;"></div>
+            <div class="st-table-wrap" style="max-height:280px;">
+              <table class="st-table">
+                <thead>
+                  <tr>
+                    <th>Part No. / SAP UMC</th>
+                    <th>Sub-Category</th>
+                    <th class="num">Qty</th>
+                    <th class="num">Spend</th>
+                    <th class="num">Avg HMR</th>
+                  </tr>
+                </thead>
+                <tbody id="stTbodySyMats"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: PART LIFE ==================== -->
+      <section class="st-view" id="stView-part-life">
+        <div class="st-card st-filter-card">
+          <div class="st-filter-left" style="flex:1;">
+            <div class="st-search-box" style="flex:1; max-width:420px;">
+              <i class="fa-solid fa-magnifying-glass"></i>
+              <input type="text" class="st-search-input" id="stPleSearch" placeholder="Search Part No., SAP UMC (e.g. 5086A...), or description..." />
+            </div>
+            <select id="stPleSelect" class="st-select" style="max-width:300px;" title="Select tracked material"></select>
+          </div>
+          <div class="st-filter-right">
+            <div class="st-seg" id="stPleUnitSeg">
+              <button type="button" class="st-seg-btn active" data-pleu="hmr">Hours (HMR)</button>
+              <button type="button" class="st-seg-btn" data-pleu="days">Days</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="st-card st-kpi-strip" id="stPleKpis"></div>
+
+        <div class="st-grid-2">
+          <div class="st-card st-card-pad">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title">Machine-to-Machine Life Benchmark</h2>
+                <div class="st-card-sub" id="stPleMcSub">Highest vs. Fleet Average vs. Lowest observed life</div>
+              </div>
+              <span class="st-badge green" id="stPleBasisBadge">Exact HMR</span>
+            </div>
+            <div class="st-chart-stage sm"><canvas id="stChartPleMc"></canvas></div>
+          </div>
+
+          <div class="st-card st-card-pad">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title">Slab-Wise Life Progression</h2>
+                <div class="st-card-sub">Average life achieved across operating slabs</div>
+              </div>
+            </div>
+            <div class="st-chart-stage sm"><canvas id="stChartPleSlab"></canvas></div>
+          </div>
+        </div>
+
+        <div class="st-card st-card-pad">
+          <div class="st-card-head">
+            <div>
+              <h2 class="st-card-title">Machine Lifecycle Audit</h2>
+              <div class="st-card-sub">Click any machine to inspect its ABP &amp; spare forecast</div>
+            </div>
+          </div>
+          <div class="st-table-wrap" style="max-height:280px;">
+            <table class="st-table">
+              <thead>
+                <tr>
+                  <th>Machine &amp; Fleet</th>
+                  <th class="num">Avg HMR Life</th>
+                  <th class="num">Avg Days</th>
+                  <th class="num">Events</th>
+                  <th class="num">Elapsed HMR</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="stTbodyPleMc"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: FLEET CONSUMPTION ==================== -->
+      <section class="st-view" id="stView-fleet-consumption">
+        <div class="st-card st-kpi-strip" id="stFcKpis"></div>
+
+        <div class="st-card st-card-pad">
+          <div class="st-card-head">
+            <div>
+              <h2 class="st-card-title">Fleet &amp; Machine Slab Breakdown</h2>
+              <div class="st-card-sub">Pick a machine below and click any slab bar to open the Sub-Category &amp; Benchmark Drawer</div>
+            </div>
+            <button type="button" class="st-btn-primary sm" id="btnStFcOpenDrawer">
+              <i class="fa-solid fa-table-columns"></i> Slab Drawer
+            </button>
+          </div>
+          <div class="st-chip-row" id="stFcMcChips" style="margin-bottom:14px;"></div>
+          <div class="st-chart-stage"><canvas id="stChartFcSlab"></canvas></div>
+        </div>
+
+        <div class="st-card st-card-pad">
+          <div class="st-card-head">
+            <div>
+              <h2 class="st-card-title">Machine-to-Machine Slab Comparison</h2>
+              <div class="st-card-sub">Compare machines within the active fleet for any selected slab</div>
+            </div>
+            <select id="stFcCompSlab" class="st-select" title="Filter comparison by Slab">
+              <option value="ALL">All Slabs Combined</option>
+            </select>
+          </div>
+          <div class="st-chart-stage sm"><canvas id="stChartFcComp"></canvas></div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 5: ABP PLANNER ==================== -->
+      <section class="st-view" id="stView-abp">
+        <!-- Clean Action Ribbon -->
+        <div class="st-card st-filter-card">
+          <div class="st-filter-left">
+            <select id="stAbpHorizon" class="st-select">
+              <option value="12m_abp">Next Year ABP (12M)</option>
+              <option value="next_slab">Full Next Slab</option>
+              <option value="6m_h1">6-Month H1 Plan</option>
+            </select>
+            <select id="stAbpModel" class="st-select">
+              <option value="bom_hybrid">3-Pillar Life + Slab + Yearly BOM</option>
+              <option value="slab_calibrated">Maturity Slab Trend</option>
+              <option value="contractual">100% CAP Budget Ceiling</option>
+              <option value="conservative">Conservative BOM (+10%)</option>
+            </select>
+            <span class="st-badge neutral" id="stAbpPaceBadge" style="cursor:pointer;" title="Click to open What-If Simulator">Pace 100% • FX 100%</span>
+          </div>
+          <div class="st-filter-right">
+            <button type="button" class="st-btn-primary sm" id="btnStAiPlan">
+              <i class="fa-solid fa-wand-magic-sparkles"></i> AI Realistic Plan
+            </button>
+            <button type="button" class="st-btn-ghost sm" id="btnStHistory">
+              <i class="fa-solid fa-check-double"></i> History &amp; Match <span class="st-badge green" id="stAbpMatchChip">99.5%</span>
+            </button>
+            <button type="button" class="st-btn-ghost sm" id="btnStWhatIf">
+              <i class="fa-solid fa-sliders"></i> What-If
+            </button>
+            <button type="button" class="st-btn-green" id="btnStExportExcel">
+              <i class="fa-solid fa-file-excel"></i> Export Excel (.xlsx)
+            </button>
+          </div>
+        </div>
+
+        <!-- Unified 5-Column Clickable ABP KPI Strip -->
+        <div class="st-card st-kpi-strip" id="stAbpKpis"></div>
+
+        <!-- Linked Year & Slab/Fleet Charts -->
+        <div class="st-grid-2">
+          <div class="st-card st-card-pad">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title">Yearly Trend → Next Year ABP</h2>
+                <div class="st-card-sub">Click any bar to inspect machine &amp; material breakdown</div>
+              </div>
+              <span class="st-badge green" id="stAbpYrBadge">99.5% match</span>
+            </div>
+            <div class="st-chart-stage sm"><canvas id="stChartAbpYr"></canvas></div>
+          </div>
+
+          <div class="st-card st-card-pad">
+            <div class="st-card-head">
+              <div>
+                <h2 class="st-card-title" id="stAbpRightTitle">Slab Trend → Upcoming Plan</h2>
+                <div class="st-card-sub">Click any bar to inspect FMC, Non-Cap &amp; GET materials</div>
+              </div>
+              <div class="st-seg" id="stAbpRightSeg">
+                <button type="button" class="st-seg-btn active" data-abpr="slab">Slab</button>
+                <button type="button" class="st-seg-btn" data-abpr="fleet">Fleet</button>
+              </div>
+            </div>
+            <div class="st-chart-stage sm"><canvas id="stChartAbpSl"></canvas></div>
+          </div>
+        </div>
+
+        <!-- Fleet & Machine Plan Card -->
+        <div class="st-card st-card-pad">
+          <div class="st-card-head">
+            <div>
+              <h2 class="st-card-title">Fleet &amp; Machine Consumption Plan</h2>
+              <div class="st-card-sub">Click any fleet card to filter or any machine row to inspect its exact spare BOM</div>
+            </div>
+          </div>
+          <div class="st-fleet-cards" id="stAbpFleetCards"></div>
+          <div class="st-table-wrap" style="max-height:300px;">
+            <table class="st-table">
+              <thead>
+                <tr>
+                  <th>Machine</th>
+                  <th>Slab Progression</th>
+                  <th>ABP Hrs Split</th>
+                  <th class="num">CAP Fund</th>
+                  <th class="num">FMC Spend</th>
+                  <th class="num">Non-Cap + GET</th>
+                  <th class="num">Net CAP</th>
+                </tr>
+              </thead>
+              <tbody id="stTbodyAbpMc"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Linked Materials & VMI Procurement Card -->
+        <div class="st-card st-card-pad" id="stAbpProcCard">
+          <div class="st-card-head">
+            <div>
+              <h2 class="st-card-title">Materials &amp; VMI Procurement Plan</h2>
+              <div class="st-card-sub">1-to-1 reconciled with Predicted Spend — click any part for lifecycle &amp; machines</div>
+            </div>
+            <div class="st-chip-row" id="stAbpVmiPills"></div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+            <select id="stAbpProcCat" class="st-select">
+              <option value="ALL">All Categories</option>
+              <option value="Cap Consumption">CAP (FMC)</option>
+              <option value="NON-Cap Consumption">Non-Cap</option>
+              <option value="GET">GET</option>
+            </select>
+            <select id="stAbpProcDrv" class="st-select">
+              <option value="ALL">All Drivers</option>
+              <option value="HMR Life Cycle">HMR Life Cycle</option>
+              <option value="Peer Slab Trend">Peer Slab Trend</option>
+              <option value="Yearly Trend">Yearly Trend</option>
+            </select>
+            <input type="text" class="st-search-input" id="stAbpProcSearch" style="flex:1; min-width:200px; height:32px; padding-left:12px; font-size:12px;" placeholder="Search Part No., SAP UMC, description..." />
+          </div>
+          <div class="st-table-wrap" style="max-height:380px;">
+            <table class="st-table">
+              <thead>
+                <tr>
+                  <th>Part No. / SAP UMC</th>
+                  <th>Category</th>
+                  <th>Driver &amp; Slabs</th>
+                  <th class="num">Exact HMR</th>
+                  <th class="num">ABP Qty</th>
+                  <th class="num">ABP Spend</th>
+                  <th class="num">VMI</th>
+                  <th class="num">Net Order</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="stTbodyAbpProc"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 6: KIM AI CHAT (FULL WORKSPACE + VOICE) ==================== -->
+      <section class="st-view" id="stView-ai-chat">
+        <div class="st-card st-ai-shell">
+          <aside class="st-ai-threads">
+            <button type="button" class="st-btn-primary sm" id="btnStAiNew" style="width:100%; justify-content:center; height:36px;">
+              <i class="fa-solid fa-plus"></i> New Chat
+            </button>
+            <div id="stAiThreadList" style="display:flex; flex-direction:column; gap:4px; flex:1;"></div>
+            <div class="st-sidebar-tip" style="margin-top:auto;">
+              <div class="st-tip-text"><strong>KIM AI Copilot</strong><br />Live Gemini + 21-Unit Fleet + ABP v2.0 + Voice</div>
+            </div>
+          </aside>
+
+          <div class="st-ai-stage">
+            <div class="st-ai-stage-head">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span class="st-ai-avatar"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
+                <strong id="stAiChatTitle" style="font-size:14px;">KIM AI Copilot</strong>
+                <span class="st-badge green" id="stAiStatusPill">Gemini Live</span>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <select id="stVoiceLang" class="st-select" title="Voice recognition & speech language">
+                  <option value="en-IN">Voice: EN (IN)</option>
+                  <option value="en-US">Voice: EN (US)</option>
+                  <option value="hi-IN">Voice: Hindi</option>
+                </select>
+                <button type="button" class="st-btn-ghost sm" id="btnStAutoSpeak">
+                  <i class="fa-solid fa-volume-xmark"></i> <span>Voice Off</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="st-ai-stream" id="stAiStream"></div>
+
+            <div class="st-ai-composer-dock">
+              <div id="stVoiceBanner" style="max-width:820px; margin:0 auto 8px; display:none;"></div>
+              <div class="st-ai-composer">
+                <textarea class="st-ai-input" id="stAiInput" rows="1" placeholder="Ask about ABP budget, Exact HMR part life, SAP UMC, VMI deficits, or tap the mic..."></textarea>
+                <button type="button" class="st-mic-btn" id="btnStMic" title="Speak your question"><i class="fa-solid fa-microphone"></i></button>
+                <button type="button" class="st-send-btn" id="btnStSend" title="Send"><i class="fa-solid fa-arrow-up" id="stSendIcon"></i></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ==================== UNIFIED STUDIO MODAL (WITH BACK / FORWARD / PREV-NEXT) ==================== -->
+  <div class="st-modal-backdrop" id="stModalBackdrop" aria-hidden="true">
+    <div class="st-modal" role="dialog" aria-modal="true" aria-labelledby="stModalTitle">
+      <div class="st-modal-head">
+        <div>
+          <div style="font-size:11px; font-weight:700; color:var(--accent); text-transform:uppercase; letter-spacing:0.04em;" id="stModalEyebrow">Breakdown</div>
+          <h3 id="stModalTitle">Details</h3>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;" id="stModalHeadActions"></div>
+      </div>
+      <div class="st-modal-nav" id="stModalNavBar"></div>
+      <div class="st-modal-body" id="stModalBody"></div>
+    </div>
+  </div>
+
+  <!-- ==================== SLIDE-OVER SLAB DRAWER (FLEET CONSUMPTION) ==================== -->
+  <div class="st-drawer-backdrop" id="stDrawerBackdrop"></div>
+  <aside class="st-drawer" id="stDrawer" aria-hidden="true">
+    <div class="st-modal-head">
+      <div>
+        <div style="font-size:11px; font-weight:700; color:var(--accent); text-transform:uppercase; letter-spacing:0.04em;">Slab Deep-Dive</div>
+        <h3 id="stDrawerTitle">Slab Breakdown</h3>
+      </div>
+      <button type="button" class="st-icon-ghost" id="btnStDrawerClose" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div class="st-modal-nav" id="stDrawerNav"></div>
+    <div class="st-modal-body" id="stDrawerBody"></div>
+  </aside>
+
+  <script src="data/dashboard_data.js?v=13.6"></script>
+  <script src="assets/js/ai/abp_forecast_engine.js?v=13.6"></script>
+  <script src="assets/js/ai/recon_query_engine.js?v=13.6"></script>
+  <script src="assets/js/studio/studio_app.js?v=1.1"></script>
+</body>
+</html>

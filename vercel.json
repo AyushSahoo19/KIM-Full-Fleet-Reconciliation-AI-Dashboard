@@ -1,6 +1,9 @@
 {
   "version": 2,
   "cleanUrls": false,
+  "rewrites": [
+    { "source": "/studio", "destination": "/studio.html" }
+  ],
   "headers": [
     {
       "source": "/data/dashboard_data.js",
