@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="assets/css/studio.css?v=1.6" />
+  <link rel="stylesheet" href="assets/css/studio.css?v=1.7" />
 </head>
 <body>
   <div class="st-shell" id="stShell">
@@ -47,6 +47,10 @@
         <button type="button" class="st-nav-item" data-stview="abp">
           <span class="st-nav-item-left"><i class="fa-solid fa-wand-magic-sparkles"></i><span>ABP Planner</span></span>
           <span class="st-count-pill dark" id="navCntAbp">67</span>
+        </button>
+        <button type="button" class="st-nav-item" data-stview="whiteboard">
+          <span class="st-nav-item-left"><i class="fa-solid fa-diagram-project"></i><span>Whiteboard</span></span>
+          <span class="st-count-pill green" id="navCntWb">12</span>
         </button>
       </nav>
 
@@ -768,7 +772,52 @@
         </div>
       </section>
 
-      <!-- ==================== TAB 6: KIM AI CHAT (FULL WORKSPACE + VOICE) ==================== -->
+      <!-- ==================== TAB 6: VISUAL DATA WHITEBOARD (DRAGGABLE RELATIONAL CANVAS) ==================== -->
+      <section class="st-view" id="stView-whiteboard">
+        <div class="wb-shell" id="wbShell">
+          <!-- Floating Top Toolbar -->
+          <div class="wb-toolbar">
+            <div class="wb-toolbar-left">
+              <span class="wb-brand-pill"><i class="fa-solid fa-diagram-project"></i> Relational Data Whiteboard</span>
+              <div class="st-seg" id="wbFocusSeg">
+                <button type="button" class="st-seg-btn active" data-wbfocus="all">Full Graph</button>
+                <button type="button" class="st-seg-btn" data-wbfocus="budget">CAP Fund</button>
+                <button type="button" class="st-seg-btn" data-wbfocus="spend">Spend &amp; Slabs</button>
+                <button type="button" class="st-seg-btn" data-wbfocus="life">Materials &amp; Life</button>
+                <button type="button" class="st-seg-btn" data-wbfocus="abp">ABP &amp; VMI</button>
+              </div>
+            </div>
+            <div class="wb-toolbar-right">
+              <div class="wb-legend-pills">
+                <span class="wb-leg"><i style="background:#10B981;"></i>CAP Fund</span>
+                <span class="wb-leg"><i style="background:#0A84FF;"></i>Spend &amp; Slabs</span>
+                <span class="wb-leg"><i style="background:#F59E0B;"></i>Materials &amp; Life</span>
+                <span class="wb-leg"><i style="background:#8B5CF6;"></i>ABP &amp; VMI</span>
+              </div>
+              <div class="wb-zoom-group">
+                <button type="button" class="st-hist-btn" id="btnWbZoomOut" title="Zoom out"><i class="fa-solid fa-minus"></i></button>
+                <span class="wb-zoom-val" id="wbZoomPct">76%</span>
+                <button type="button" class="st-hist-btn" id="btnWbZoomIn" title="Zoom in"><i class="fa-solid fa-plus"></i></button>
+                <button type="button" class="st-btn-ghost sm" id="btnWbFit" title="Fit entire whiteboard to view"><i class="fa-solid fa-expand"></i> Fit</button>
+                <button type="button" class="st-btn-ghost sm" id="btnWbReset" title="Reset card positions to clean database layout"><i class="fa-solid fa-wand-magic-sparkles"></i> Reset Layout</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Interactive Infinite Pan / Zoom / Drag Canvas -->
+          <div class="wb-viewport" id="wbViewport">
+            <div class="wb-world" id="wbWorld">
+              <svg class="wb-edges-svg" id="wbEdgesSvg" width="2600" height="1500"></svg>
+              <div class="wb-nodes-layer" id="wbNodesLayer"></div>
+            </div>
+            <div class="wb-hint-pill" id="wbHintPill">
+              <i class="fa-solid fa-hand"></i> Drag canvas to pan • Drag any card header to move • Scroll / Ctrl+Wheel to zoom • Click nodes &amp; charts to drill down
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 7: KIM AI CHAT (FULL WORKSPACE + VOICE) ==================== -->
       <section class="st-view" id="stView-ai-chat">
         <div class="st-card st-ai-shell">
           <aside class="st-ai-threads">
@@ -849,6 +898,7 @@
   <script src="data/dashboard_data.js?v=13.6"></script>
   <script src="assets/js/ai/abp_forecast_engine.js?v=13.6"></script>
   <script src="assets/js/ai/recon_query_engine.js?v=13.6"></script>
-  <script src="assets/js/studio/studio_app.js?v=1.6"></script>
+  <script src="assets/js/studio/studio_app.js?v=1.7"></script>
+  <script src="assets/js/studio/studio_whiteboard.js?v=1.7"></script>
 </body>
 </html>

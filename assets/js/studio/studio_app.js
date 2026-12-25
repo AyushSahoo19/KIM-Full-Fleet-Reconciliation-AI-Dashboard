@@ -14,6 +14,7 @@
     'part-life': 'Part Life',
     'fleet-consumption': 'Fleet Consumption',
     abp: 'ABP Planner',
+    whiteboard: 'Visual Whiteboard',
     'ai-chat': 'KIM AI Chat'
   };
 
@@ -285,6 +286,7 @@
     else if (st.view === 'part-life') renderPartLife();
     else if (st.view === 'fleet-consumption') renderFleetConsumption();
     else if (st.view === 'abp') renderAbpPlanner();
+    else if (st.view === 'whiteboard') window.KIM_STUDIO_WHITEBOARD?.render();
     else if (st.view === 'ai-chat') renderAiChat();
   }
 
@@ -3071,6 +3073,34 @@
       e.currentTarget.innerHTML = st.voice.autoSpeak ? '<i class="fa-solid fa-volume-high"></i> <span>Voice On</span>' : '<i class="fa-solid fa-volume-xmark"></i> <span>Voice Off</span>';
     });
   }
+
+  // Clean Read-Only + Modal Navigation Bridge for Modular Studio Views (Whiteboard)
+  window.__KIM_STUDIO_BRIDGE = {
+    DATA,
+    EQ_ORDER,
+    EQ_SHORT,
+    state: st,
+    esc,
+    slabNum,
+    yearNum,
+    fmtNum,
+    fmtCur,
+    getScopedFleet,
+    getScopedData,
+    getAbpResult,
+    openStudioModal,
+    openPartLifeFor,
+    openSlabDrawer,
+    switchView,
+    setEquipmentFilter: (eq) => { st.equipment = st.equipment === eq ? 'ALL' : eq; st.mc = 'ALL'; renderFilterBar(); renderActiveView(); },
+    setAbpHorizon: (h) => { st.abpHorizon = h; const el = document.getElementById('stAbpHorizon'); if (el) el.value = h; if (st.view === 'whiteboard') window.KIM_STUDIO_WHITEBOARD?.render(); else renderAbpPlanner(); },
+    exportAbpExcel: () => {
+      const r = st.abpLastRes || getAbpResult();
+      if (r && window.KIM_ABP_FORECAST?.exportWorkbookForScope) {
+        window.KIM_ABP_FORECAST.exportWorkbookForScope(r, st.equipment === 'ALL' ? 'Full_KIM_Fleet' : st.equipment, st.abpAiPlanText);
+      }
+    }
+  };
 
   window.addEventListener('DOMContentLoaded', () => {
     loadAiSessions();
