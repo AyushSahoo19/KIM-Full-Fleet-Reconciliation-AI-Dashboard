@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="assets/css/studio.css?v=1.7" />
+  <link rel="stylesheet" href="assets/css/studio.css?v=1.8" />
 </head>
 <body>
   <div class="st-shell" id="stShell">
@@ -50,7 +50,7 @@
         </button>
         <button type="button" class="st-nav-item" data-stview="whiteboard">
           <span class="st-nav-item-left"><i class="fa-solid fa-diagram-project"></i><span>Whiteboard</span></span>
-          <span class="st-count-pill green" id="navCntWb">12</span>
+          <span class="st-count-pill green" id="navCntWb">8</span>
         </button>
       </nav>
 
@@ -780,11 +780,10 @@
             <div class="wb-toolbar-left">
               <span class="wb-brand-pill"><i class="fa-solid fa-diagram-project"></i> Relational Data Whiteboard</span>
               <div class="st-seg" id="wbFocusSeg">
-                <button type="button" class="st-seg-btn active" data-wbfocus="all">Full Graph</button>
-                <button type="button" class="st-seg-btn" data-wbfocus="budget">CAP Fund</button>
-                <button type="button" class="st-seg-btn" data-wbfocus="spend">Spend &amp; Slabs</button>
-                <button type="button" class="st-seg-btn" data-wbfocus="life">Materials &amp; Life</button>
-                <button type="button" class="st-seg-btn" data-wbfocus="abp">ABP &amp; VMI</button>
+                <button type="button" class="st-seg-btn active" data-wbfocus="start">Start (1–3)</button>
+                <button type="button" class="st-seg-btn" data-wbfocus="mid">Slabs &amp; Life (3–6)</button>
+                <button type="button" class="st-seg-btn" data-wbfocus="abp">ABP &amp; VMI (6–8)</button>
+                <button type="button" class="st-seg-btn" data-wbfocus="all">Overview Map</button>
               </div>
             </div>
             <div class="wb-toolbar-right">
@@ -811,7 +810,7 @@
               <div class="wb-nodes-layer" id="wbNodesLayer"></div>
             </div>
             <div class="wb-hint-pill" id="wbHintPill">
-              <i class="fa-solid fa-hand"></i> Drag canvas to pan • Drag any card header to move • Scroll / Ctrl+Wheel to zoom • Click nodes &amp; charts to drill down
+              <i class="fa-solid fa-hand"></i> Two-finger swipe on trackpad or drag canvas to slide • Pinch / Ctrl+Scroll to zoom • Drag any card header to reposition
             </div>
           </div>
         </div>
@@ -898,7 +897,7 @@
   <script src="data/dashboard_data.js?v=13.6"></script>
   <script src="assets/js/ai/abp_forecast_engine.js?v=13.6"></script>
   <script src="assets/js/ai/recon_query_engine.js?v=13.6"></script>
-  <script src="assets/js/studio/studio_app.js?v=1.7"></script>
-  <script src="assets/js/studio/studio_whiteboard.js?v=1.7"></script>
+  <script src="assets/js/studio/studio_app.js?v=1.8"></script>
+  <script src="assets/js/studio/studio_whiteboard.js?v=1.8"></script>
 </body>
 </html>
