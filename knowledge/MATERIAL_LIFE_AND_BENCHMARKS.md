@@ -6,15 +6,20 @@
 
 ## 1. Effective HMR Resolution (Exact HMR vs. SMR-Derived HMR)
 
-To calculate component service life consistently across both **New Fleet** (`99.9%` exact recorded HMR) and **Old Fleet** (`2.0%` exact recorded HMR), the ETL pipeline computes an **`Effective HMR`** for every invoice line (`8,400 / 8,409` lines resolved) and tags its provenance (`hmr_source`):
+To calculate component service life consistently across both **Old Fleet** (`99.83%` exact recorded HMR) and **New Fleet** (`99.90%` exact recorded HMR), the ETL pipeline resolves an **`Effective HMR`** for every invoice line (`8,400 / 8,409` lines resolved) and tags its provenance (`hmr_source`):
 
-1. **`Exact HMR`** (`2,212` lines total: `2,087` New Fleet + `125` Old Fleet):
+1. **`Exact HMR`** (`8,396` lines total = **`99.85%`**: `6,309 / 6,320` Old Fleet + `2,087 / 2,089` New Fleet):
    - Uses the exact machine HMR recorded directly on the invoice row in Excel (`recorded_hmr`).
-2. **`SMR-Derived`** (`6,188` Old Fleet lines):
+2. **`SMR-Derived`** (`4` fallback lines where raw HMR was `0`/blank on active machines):
    - Interpolates the machine's SMR on the exact invoice date from that machine's monthly `START SMR → END SMR` log in `yearwiseCapValue`:
      $$\text{Effective HMR} = \text{StartSMR}_{\text{month}} + (\text{EndSMR}_{\text{month}} - \text{StartSMR}_{\text{month}}) \times \frac{\text{DayOfMonth}}{\text{DaysInMonth}}$$
 3. **`None`** (`9` lines total):
    - Non-machine / `Improvement` lines without a machine serial number (`mc = "-"`).
+
+**Material Life Master Breakdown (`1,497` tracked materials):**
+- **`448`** materials backed by **`Exact HMR`** multi-replacement intervals (`0` remaining on `SMR-Derived`!)
+- **`1,049`** single-replacement materials tracked via **`First-Replace Est.`**
+- **`6,206 / 8,409`** PO rows carry official Tata Steel SAP **`UMC NO.`** (`2,089` direct from New Fleet + `4,117` cross-matched onto Old Fleet via shared Komatsu Part Numbers).
 
 ---
 

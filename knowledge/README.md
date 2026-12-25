@@ -30,4 +30,4 @@ This `knowledge/` folder is the single source of truth for **every mathematical 
 | **GET (Ground Engaging Tools) Spend** | `₹99.43M` | `₹24.28M` | `₹123.72M` |
 | **Total All-Category Spend** | `₹727.62M` | `₹330.83M` | `₹1,058.45M` |
 | **Net CAP Balance (Fund − FMC)** | **`-₹40.52M`** | **`-₹103.73M`** | **`-₹144.25M`** |
-| **Tracked UMCs (`materialLife`)** | `1,497` total (`156` Exact HMR, `291` SMR-Derived) | `99.9%` Exact HMR (`2,087/2,089` rows) | Unified across all 21 units |
+| **Tracked UMCs (`materialLife`)** | `448` Exact HMR basis (`0` SMR-Derived), `1,049` First-Replace Est. | `99.9%` Exact HMR (`2,087/2,089`), `100%` SAP `UMC NO.` (`2,089/2,089`) | **`8,396/8,409` Exact HMR (`99.85%`) • `6,206/8,409` SAP `UMC NO.`** |

@@ -1342,7 +1342,7 @@
     const searchMatchedAllSlabs = isUnifiedSearch
       ? scopeAllSlabsLines.filter(r => {
         const sc = r.sub_category || 'Maintenance Consumable';
-        const hay = `${r.material} ${r.description} ${sc} ${r.material_category} ${r.slab}`.toLowerCase();
+        const hay = `${r.material} ${r.umc_no || ''} ${r.description} ${sc} ${r.material_category} ${r.slab}`.toLowerCase();
         return hay.includes(activeSearch);
       })
       : slabLinesRaw;

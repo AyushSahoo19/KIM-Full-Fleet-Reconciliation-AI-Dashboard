@@ -15,10 +15,18 @@ PROCESSED_DIR = os.path.join(BASE, "data", "processed")
 os.makedirs(RAW_DIR, exist_ok=True)
 os.makedirs(PROCESSED_DIR, exist_ok=True)
 
-OLD_SRC_PATH = os.path.join(RAW_DIR, "Final Fund Vs Invoicing -Komatsu Old fleet- KIM_31.10.2026_LT.xlsx")
-NEW_SRC_PATH = os.path.join(RAW_DIR, "Reconciliation new fleet_KIM_31.10.2026 HMR, Spare Sub Category,.xlsx")
+OLD_NEW_PATH = os.path.join(RAW_DIR, "Final Fund Vs Invoicing -Komatsu Old fleet- KIM_31.10.2026_L&T Spare Sub Category, UMC, HMR.xlsx")
+OLD_FALLBACK_PATH = os.path.join(RAW_DIR, "Final Fund Vs Invoicing -Komatsu Old fleet- KIM_31.10.2026_LT.xlsx")
+OLD_SRC_PATH = OLD_NEW_PATH if os.path.exists(OLD_NEW_PATH) else OLD_FALLBACK_PATH
+
+NEW_UMC_PATH = os.path.join(RAW_DIR, "Reconciliation new fleet_KIM_31.10.2026 UMC NO.xlsx")
+NEW_FALLBACK_PATH = os.path.join(RAW_DIR, "Reconciliation new fleet_KIM_31.10.2026 HMR, Spare Sub Category,.xlsx")
+NEW_SRC_PATH = NEW_UMC_PATH if os.path.exists(NEW_UMC_PATH) else NEW_FALLBACK_PATH
+
 MOD_PATH = os.path.join(PROCESSED_DIR, "Modified Dashboard.xlsx")
 JS_OUT_PATH = os.path.join(BASE, "data", "dashboard_data.js")
+print(f"Using Old Fleet Source : {os.path.basename(OLD_SRC_PATH)}")
+print(f"Using New Fleet Source : {os.path.basename(NEW_SRC_PATH)}")
 
 # ==================== MASTER FLEET METADATA (21 UNITS: 13 OLD + 8 NEW) ====================
 MODEL_META = {
@@ -373,19 +381,57 @@ cc_records = []
 
 def extract_spares(wb, sheet_name, cohort):
     ws = wb[sheet_name]
+    # Header-driven column resolution (supports optional 'UMC NO.' inserted at Col 8 in New Fleet sheet!)
+    hdr_raw = next(ws.iter_rows(min_row=1, max_row=1, max_col=22, values_only=True))
+    hdr_norm = [str(h or '').strip().lower() for h in hdr_raw]
+
+    def find_col(predicates, default_idx):
+        for i, h in enumerate(hdr_norm):
+            for p in predicates:
+                if p(h):
+                    return i
+        return default_idx
+
+    c_sl     = find_col([lambda h: h in ('sl no', 'sl. no', 'sl no.')], 0)
+    c_po     = find_col([lambda h: 'po no' in h], 1)
+    c_inv    = find_col([lambda h: 'invoice no' in h], 2)
+    c_date   = find_col([lambda h: 'invoice date' in h], 3)
+    c_mat    = find_col([lambda h: h == 'material'], 4)
+    c_desc   = find_col([lambda h: 'product description' in h or h == 'description'], 5)
+    c_qty    = find_col([lambda h: h == 'qty'], 6)
+    c_umc    = find_col([lambda h: 'umc' in h], -1)
+    c_amt    = find_col([lambda h: 'w/o tax' in h], 7)
+    c_tax    = find_col([lambda h: 'tax amt' in h], 8)
+    c_sale   = find_col([lambda h: 'sale value' in h], 9)
+    c_rem    = find_col([lambda h: h in ('remarks', 'category')], 10)
+    c_model  = find_col([lambda h: h == 'model'], 11)
+    c_mc     = find_col([lambda h: 'm/c' in h and 'sl' in h], 12)
+    c_spcat  = find_col([lambda h: h == 'spare category'], 13)
+    c_subcat = find_col([lambda h: 'sub-category' in h or 'sub category' in h], 14)
+    c_hmr    = find_col([lambda h: h == 'hmr'], 15)
+
+    max_need_col = max(c for c in (c_sl, c_po, c_inv, c_date, c_mat, c_desc, c_qty, c_umc, c_amt, c_tax, c_sale, c_rem, c_model, c_mc, c_spcat, c_subcat, c_hmr) if c >= 0) + 1
+    print(f"  [{cohort}] Detected columns (max_col={max_need_col}): UMC={c_umc+1 if c_umc>=0 else 'N/A'}, Amt={c_amt+1}, Remarks={c_rem+1}, MC={c_mc+1}, SubCat={c_subcat+1}, HMR={c_hmr+1}")
+
+    def cell(r, i):
+        return r[i] if (i >= 0 and i < len(r)) else None
+
     raw_rows = []
     inv_to_date = {}
-    for idx, r in enumerate(ws.iter_rows(min_row=2, max_col=16, values_only=True), 2):
-        if r[0] is None and r[4] is None and r[12] is None:
+    for idx, r in enumerate(ws.iter_rows(min_row=2, max_col=max_need_col, values_only=True), 2):
+        sl_v = cell(r, c_sl)
+        mat_v = cell(r, c_mat)
+        mc_v = cell(r, c_mc)
+        if sl_v is None and mat_v is None and mc_v is None:
             continue
-        if isinstance(r[0], str) and r[0].strip().lower().startswith('total'):
+        if isinstance(sl_v, str) and sl_v.strip().lower().startswith('total'):
             continue
-        if r[0] is None and r[4] is None:
+        if sl_v is None and mat_v is None:
             continue
-        dt = parse_dt(r[3])
-        inv_no = str(r[2]).strip() if r[2] is not None else ''
-        if inv_no and dt:
-            inv_to_date[inv_no] = dt
+        dt = parse_dt(cell(r, c_date))
+        inv_no_s = str(cell(r, c_inv)).strip() if cell(r, c_inv) is not None else ''
+        if inv_no_s and dt:
+            inv_to_date[inv_no_s] = dt
         raw_rows.append((idx, r, dt))
 
     resolved_dates = 0
@@ -393,21 +439,28 @@ def extract_spares(wb, sheet_name, cohort):
     extracted = 0
 
     for idx, r, dt in raw_rows:
-        sl_no = r[0]
-        po_no = r[1]
-        inv_no = r[2]
-        mat = str(r[4]).strip() if r[4] is not None else ''
-        desc = str(r[5]).strip() if r[5] is not None else ''
-        qty = float(r[6] or 0) if isinstance(r[6], (int, float)) else 0.0
-        amt_wo_tax = float(r[7] or 0) if isinstance(r[7], (int, float)) else 0.0
-        tax_amt = float(r[8] or 0) if isinstance(r[8], (int, float)) else 0.0
-        sale_val = float(r[9] or 0) if isinstance(r[9], (int, float)) else 0.0
-        remarks = str(r[10]).strip() if r[10] is not None else ''
-        model = str(r[11]).strip() if r[11] is not None else ''
-        mc = str(r[12]).strip() if r[12] is not None else ''
-        spare_cat_raw = str(r[13]).strip() if len(r) > 13 and r[13] is not None else ''
-        sub_cat_raw = str(r[14]).strip() if len(r) > 14 and r[14] is not None else ''
-        rec_hmr = parse_float_opt(r[15] if len(r) > 15 else None)
+        sl_no = cell(r, c_sl)
+        po_no = cell(r, c_po)
+        inv_no = cell(r, c_inv)
+        mat = str(cell(r, c_mat)).strip() if cell(r, c_mat) is not None else ''
+        desc = str(cell(r, c_desc)).strip() if cell(r, c_desc) is not None else ''
+        qty_v = cell(r, c_qty)
+        qty = float(qty_v or 0) if isinstance(qty_v, (int, float)) else 0.0
+        umc_raw = str(cell(r, c_umc)).strip() if cell(r, c_umc) is not None else ''
+        if umc_raw in ('-', 'N/A', 'NA', 'None'):
+            umc_raw = ''
+        amt_v = cell(r, c_amt)
+        amt_wo_tax = float(amt_v or 0) if isinstance(amt_v, (int, float)) else 0.0
+        tax_v = cell(r, c_tax)
+        tax_amt = float(tax_v or 0) if isinstance(tax_v, (int, float)) else 0.0
+        sale_v = cell(r, c_sale)
+        sale_val = float(sale_v or 0) if isinstance(sale_v, (int, float)) else 0.0
+        remarks = str(cell(r, c_rem)).strip() if cell(r, c_rem) is not None else ''
+        model = str(cell(r, c_model)).strip() if cell(r, c_model) is not None else ''
+        mc = str(cell(r, c_mc)).strip() if cell(r, c_mc) is not None else ''
+        spare_cat_raw = str(cell(r, c_spcat)).strip() if cell(r, c_spcat) is not None else ''
+        sub_cat_raw = str(cell(r, c_subcat)).strip() if cell(r, c_subcat) is not None else ''
+        rec_hmr = parse_float_opt(cell(r, c_hmr))
         if rec_hmr is not None and rec_hmr <= 0:
             rec_hmr = None
 
@@ -474,6 +527,8 @@ def extract_spares(wb, sheet_name, cohort):
             'inv_dt': effective_dt,
             'inv_date': effective_dt.strftime('%Y-%m-%d') if effective_dt else '',
             'material': mat,
+            'umc_no': umc_raw,
+            'umc_no_source': 'Recorded' if umc_raw else '',
             'description': desc,
             'qty': qty,
             'total_consumption': amt_wo_tax,
@@ -510,20 +565,29 @@ if wb_new_src is not None:
     new_cc_cnt, new_res, new_fb = extract_spares(wb_new_src, 'Spares consumption', 'New Fleet')
     wb_new_src.close()
 
-# Cross-enrich Spare Category & Sub-Category across shared UMCs (469 shared materials!)
+# Cross-enrich Spare Category, Sub-Category, and Tata Steel SAP UMC NO. across shared Materials!
 mat_subcat_votes = defaultdict(Counter)
 mat_spcat_votes = defaultdict(Counter)
+mat_umc_votes = defaultdict(Counter)
 for r in cc_records:
     if r['material'] and r['sub_category']:
         mat_subcat_votes[r['material']][r['sub_category']] += 1
     if r['material'] and r['spare_category']:
         mat_spcat_votes[r['material']][r['spare_category']] += 1
+    if r['material'] and r['umc_no']:
+        mat_umc_votes[r['material']][r['umc_no']] += 1
 
 mat_subcat_best = {m: c.most_common(1)[0][0] for m, c in mat_subcat_votes.items()}
 mat_spcat_best = {m: c.most_common(1)[0][0] for m, c in mat_spcat_votes.items()}
+mat_umc_best = {m: c.most_common(1)[0][0] for m, c in mat_umc_votes.items()}
 
 enriched_umc_cnt = 0
+enriched_umc_no_cnt = 0
 for r in cc_records:
+    if not r['umc_no'] and r['material'] in mat_umc_best:
+        r['umc_no'] = mat_umc_best[r['material']]
+        r['umc_no_source'] = 'Cross-Matched'
+        enriched_umc_no_cnt += 1
     if not r['spare_category']:
         if r['material'] in mat_spcat_best:
             r['spare_category'] = mat_spcat_best[r['material']]
@@ -548,7 +612,9 @@ for r in cc_records:
             r['sub_category_source'] = 'Inferred'
 
 print(f"Extracted Spares PO rows: Old Fleet={old_cc_cnt}, New Fleet={new_cc_cnt}, Total={len(cc_records)}")
-print(f"Cross-enriched Sub-Category via shared UMC lookup: {enriched_umc_cnt:,} Old Fleet rows")
+print(f"Cross-enriched Sub-Category via shared UMC lookup: {enriched_umc_cnt:,} rows")
+print(f"Populated Tata Steel SAP UMC NO.: {sum(1 for r in cc_records if r['umc_no']):,} / {len(cc_records):,} rows ({enriched_umc_no_cnt:,} cross-matched onto Old Fleet)")
+print(f"Exact HMR coverage: Old={sum(1 for r in cc_records if r['fleet_cohort']=='Old Fleet' and r['hmr_source']=='Exact HMR'):,}/{old_cc_cnt:,} | New={sum(1 for r in cc_records if r['fleet_cohort']=='New Fleet' and r['hmr_source']=='Exact HMR'):,}/{new_cc_cnt:,}")
 for coh in ('Old Fleet', 'New Fleet'):
     sub = [r for r in cc_records if r['fleet_cohort'] == coh]
     by_c = defaultdict(float)
@@ -808,6 +874,7 @@ for mat, lines in mat_lines.items():
 
     material_life_records.append({
         'material': mat,
+        'umc_no': mat_umc_best.get(mat, ''),
         'description': desc,
         'category': primary_cat,
         'sub_category': primary_subcat,
@@ -923,7 +990,7 @@ style_header_row(ws_yw, len(yw_headers))
 for i, w in enumerate([14, 12, 26, 17, 14, 12, 10, 12, 12, 10, 13, 13, 16, 10, 15, 13, 12, 13], 1):
     ws_yw.column_dimensions[get_column_letter(i)].width = w
 
-# 5B. Cap Consumption (8,409 rows + Spare Sub-Category + Recorded/Effective HMR + Fleet Cohort)
+# 5B. Cap Consumption (8,409 rows + UMC NO. + Spare Sub-Category + Recorded/Effective HMR + Fleet Cohort)
 ws_cc = replace_sheet(wb_out, 'Cap Consumption')
 cc_headers = [
     'Sl No', 'TSL PO NO.', 'Excise Invoice No', 'Excise Invoice Date',
@@ -931,7 +998,7 @@ cc_headers = [
     '      Tax Amt.', 'Invoice Sale Value', 'Category', 'MODEL', 'M/C SLNO',
     'YEAR', 'SLAB', 'HMR Interval', 'Availability', 'VMI STOCK STATUS',
     'EQUIPMENTS', 'MACHINE NO', 'FLEET COHORT', 'Spare Category',
-    'Spare Sub-Category', 'Recorded HMR', 'Effective HMR', 'HMR Source'
+    'Spare Sub-Category', 'Recorded HMR', 'Effective HMR', 'HMR Source', 'UMC NO.'
 ]
 ws_cc.append(cc_headers)
 for r_i, r in enumerate(cc_records, 2):
@@ -942,7 +1009,7 @@ for r_i, r in enumerate(cc_records, 2):
         r['tax_amt'], r['invoice_sale_value'], r['category'], r['model'], r['mc'],
         r['year'], r['slab'], r['hmr_interval'], r['availability'], vmi_formula,
         r['equipment'], r['cust_no'], r['fleet_cohort'], r['spare_category'],
-        r['sub_category'], r['recorded_hmr'], r['effective_hmr'], r['hmr_source']
+        r['sub_category'], r['recorded_hmr'], r['effective_hmr'], r['hmr_source'], r['umc_no']
     ])
 for row_i in range(2, ws_cc.max_row + 1):
     ws_cc.cell(row_i, 4).number_format = 'dd-mmm-yyyy'
@@ -953,7 +1020,7 @@ for row_i in range(2, ws_cc.max_row + 1):
     ws_cc.cell(row_i, 24).number_format = '#,##0'
     ws_cc.cell(row_i, 25).number_format = '#,##0'
 style_header_row(ws_cc, len(cc_headers))
-for i, w in enumerate([8, 17, 15, 14, 17, 40, 8, 17, 13, 17, 20, 13, 12, 10, 10, 14, 12, 15, 16, 12, 12, 15, 24, 13, 13, 13], 1):
+for i, w in enumerate([8, 17, 15, 14, 17, 40, 8, 17, 13, 17, 20, 13, 12, 10, 10, 14, 12, 15, 16, 12, 12, 15, 24, 13, 13, 13, 14], 1):
     ws_cc.column_dimensions[get_column_letter(i)].width = w
 
 # 5C. Fleet Summary (21 units with Cohort column & live Excel formulas)
@@ -1031,7 +1098,7 @@ for i, w in enumerate([13, 14, 19, 17, 13, 15, 14, 13, 12, 11], 1):
 # 5E. NEW SHEET: Material Life Master (HMR & Days Life + VMI Reorder Plan)
 ws_ml = replace_sheet(wb_out, 'Material Life Master', 2)
 ml_headers = [
-    'Material (UMC)', 'Product Description', 'Material Category', 'Category', 'Spare Sub-Category',
+    'Material (Part No)', 'UMC NO.', 'Product Description', 'Material Category', 'Category', 'Spare Sub-Category',
     'Equipments', 'Life Basis', 'Intervals', 'Avg Life (HMR)', 'Median Life (HMR)',
     'Avg Hrs/Day', 'Avg Life (Days)', 'Active Units', 'Overdue Units', 'Due <=30d',
     'Min Days Left', 'VMI Available', 'Reorder Qty', 'Est. Reorder Cost (INR)', 'VMI Action'
@@ -1039,19 +1106,19 @@ ml_headers = [
 ws_ml.append(ml_headers)
 for r_i, ml in enumerate(material_life_records, 2):
     ws_ml.append([
-        ml['material'], ml['description'], ml['material_category'], ml['category'], ml['sub_category'],
+        ml['material'], ml['umc_no'], ml['description'], ml['material_category'], ml['category'], ml['sub_category'],
         ', '.join(ml['equipments']), ml['life_basis'], ml['intervals_count'],
         ml['avg_life_hmr'], ml['median_life_hmr'], ml['avg_daily_hrs'],
         ml['avg_life_days'], ml['active_units'], ml['overdue_units'], ml['due30_units'],
         ml['min_days_left'], ml['vmi_avail'], ml['reorder_qty'], ml['reorder_cost'], ml['vmi_action']
     ])
-    for ci in (8, 9, 10, 13, 14, 15, 17, 18):
+    for ci in (9, 10, 11, 14, 15, 16, 18, 19):
         ws_ml.cell(r_i, ci).number_format = '#,##0'
-    for ci in (11, 12, 16):
+    for ci in (12, 13, 17):
         ws_ml.cell(r_i, ci).number_format = '0.0'
-    ws_ml.cell(r_i, 19).number_format = '#,##0.00'
+    ws_ml.cell(r_i, 20).number_format = '#,##0.00'
 style_header_row(ws_ml, len(ml_headers))
-for i, w in enumerate([18, 40, 26, 18, 22, 22, 17, 10, 14, 15, 11, 14, 11, 12, 10, 12, 12, 11, 18, 15], 1):
+for i, w in enumerate([18, 14, 40, 26, 18, 22, 22, 17, 10, 14, 15, 11, 14, 11, 12, 10, 12, 12, 11, 18, 15], 1):
     ws_ml.column_dimensions[get_column_letter(i)].width = w
 
 if 'Sheet' in wb_out.sheetnames and wb_out['Sheet'].max_row <= 1:
@@ -1108,6 +1175,7 @@ cc_js = [{
     'inv_no': r['inv_no'],
     'inv_date': r['inv_date'],
     'material': r['material'],
+    'umc_no': r['umc_no'],
     'description': r['description'],
     'qty': round(r['qty'], 2),
     'total_consumption': round(r['total_consumption'], 2),

@@ -2106,7 +2106,7 @@
     const searchFiltered = basisAndLifeFiltered.filter(r => {
       if (mlState.materialPick !== 'ALL' && r.material !== mlState.materialPick) return false;
       if (mlState.searchQuery) {
-        const hay = `${r.material} ${r.description} ${r.material_category} ${r.sub_category} ${r.category} ${r._machines.map(m => m.mc).join(' ')}`.toLowerCase();
+        const hay = `${r.material} ${r.umc_no || ''} ${r.description} ${r.material_category} ${r.sub_category} ${r.category} ${r._machines.map(m => m.mc).join(' ')}`.toLowerCase();
         if (!hay.includes(mlState.searchQuery)) return false;
       }
       return true;

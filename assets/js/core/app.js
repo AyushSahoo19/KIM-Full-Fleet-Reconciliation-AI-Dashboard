@@ -543,7 +543,7 @@
       if (state.category !== 'ALL' && r.category !== state.category) return false;
       if (state.subCategory !== 'ALL' && r.sub_category !== state.subCategory) return false;
       if (q) {
-        const hay = `${r.mc} ${r.cust_no || ''} ${r.model} ${r.equipment} ${r.material} ${r.description} ${r.slab} ${r.year} ${r.po_no} ${r.inv_no} ${r.category} ${r.sub_category || ''} ${r.fleet_cohort || ''}`.toLowerCase();
+        const hay = `${r.mc} ${r.cust_no || ''} ${r.model} ${r.equipment} ${r.material} ${r.umc_no || ''} ${r.description} ${r.slab} ${r.year} ${r.po_no} ${r.inv_no} ${r.category} ${r.sub_category || ''} ${r.fleet_cohort || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -2232,6 +2232,7 @@
       if (!grouped[key]) {
         grouped[key] = {
           material: key,
+          umcNo: r.umc_no || '',
           description: r.description || key,
           subCat: r.sub_category || 'Maintenance Consumable',
           category: r.category,
@@ -2240,6 +2241,7 @@
           total: 0
         };
       }
+      if (!grouped[key].umcNo && r.umc_no) grouped[key].umcNo = r.umc_no;
       grouped[key].pos += 1;
       grouped[key].qty += r.qty;
       grouped[key].total += r.total_consumption;
@@ -2262,6 +2264,7 @@
                   <strong style="font-size:11px;color:var(--brand-blue);">${escHtml(u.material)}</strong>
                   <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:9px;color:var(--brand-blue);opacity:0.75;"></i>
                 </div>
+                ${u.umcNo ? `<div style="font-size:9.5px;color:#059669;font-weight:700;">UMC: ${escHtml(u.umcNo)}</div>` : ''}
                 <div style="max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:var(--text-secondary);" title="${escHtml(u.description)}">${escHtml(u.description)}</div>
               </td>
               <td>
@@ -2806,7 +2809,7 @@
       if (state.vmiStatusFilter === 'ZERO' && !(hasVmi && r.vmi_status === 0)) return false;
       if (state.vmiStatusFilter === 'POSITIVE' && !(hasVmi && r.vmi_status > 0)) return false;
       if (vq) {
-        const hay = `${r.mc} ${r.model} ${r.material} ${r.description} ${r.slab} ${r.year} ${r.po_no} ${r.category}`.toLowerCase();
+        const hay = `${r.mc} ${r.model} ${r.material} ${r.umc_no || ''} ${r.description} ${r.slab} ${r.year} ${r.po_no} ${r.category}`.toLowerCase();
         if (!hay.includes(vq)) return false;
       }
       return true;
@@ -2838,7 +2841,7 @@
           <td><strong>${escHtml(r.slab)}</strong></td>
           <td>${escHtml(r.year)}</td>
           <td style="color:var(--text-secondary);">${escHtml(r.hmr_interval)}</td>
-          <td><strong>${escHtml(r.material)}</strong></td>
+          <td><strong>${escHtml(r.material)}</strong>${r.umc_no ? `<div style="font-size:10px;color:#059669;font-weight:700;">UMC: ${escHtml(r.umc_no)}</div>` : ''}</td>
           <td>${escHtml(r.description)}</td>
           <td><span class="badge ${catCls}">${catLbl}</span></td>
           <td class="num">${fmtNumber(r.qty)}</td>

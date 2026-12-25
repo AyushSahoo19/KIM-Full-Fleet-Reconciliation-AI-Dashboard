@@ -1,8 +1,8 @@
 # Fleet Coverage, Machine Register & Data Provenance Rules
 
-> **Source Workbooks:**  
-> 1. Old Fleet: `data/raw/Final Fund Vs Invoicing -Komatsu Old fleet- KIM_31.10.2026_LT.xlsx`  
-> 2. New Fleet: `data/raw/Reconciliation new fleet_KIM_31.10.2026 HMR, Spare Sub Category,.xlsx`  
+> **Source Workbooks (Active Primary Sources in `data/raw/`):**  
+> 1. Old Fleet: `data/raw/Final Fund Vs Invoicing -Komatsu Old fleet- KIM_31.10.2026_L&T Spare Sub Category, UMC, HMR.xlsx`  
+> 2. New Fleet: `data/raw/Reconciliation new fleet_KIM_31.10.2026 UMC NO.xlsx`  
 > **ETL Pipeline:** `scripts/build_reconciliation_data.py` → `data/processed/Modified Dashboard.xlsx` + `data/dashboard_data.js`
 
 ---
@@ -14,9 +14,10 @@
 | **Equipment Types Present** | **All 6 Types:** Dumper (4), Track Dozer (3), Wheel Loader (2), Wheel Dozer (1), Grader (1), Water Sprinkler (2) | **Only 3 Types:** Dumper (6), Track Dozer (1), Wheel Loader (1). *Zero rows exist for Wheel Dozer, Grader, or Water Sprinkler.* |
 | **Monthly SMR Logs** | **Oct 2015 – Oct 2026** (`YEAR 1–12`, `1,579` rows — complete every calendar year 2015–2026) | **Jul 2020 – Oct 2026** (`YEAR 1–7`, `574` rows) |
 | **Spares PO Invoices** | **Nov 2015 – Oct 2026** (`6,320` PO lines — complete across 2015–2026, incl. `3,887` lines in 2015–2021) | **Jan 2022 – Oct 2026** (`2,089` PO lines, `YEAR 2–7` — 0 POs in 2020–2021 under `SLAB 1` warranty) |
-| **Recorded `HMR` on Invoices** | `125` Exact HMR + `6,188` **SMR-Derived** + `7` None | `2,087` **Exact HMR (99.9%)** + `2` None |
-| **`Spare Sub-Category` Column** | `86` Recorded + `3,785` **UMC-Matched** from New Fleet + `2,449` Inferred | `1,996` **Recorded (95.5%)** + `7` UMC-Matched + `86` Inferred |
-| **VMI Stock Availability** | **Present** (`availability` & `vmi_status`) | **Not in raw sheet** (`null` unless UMC matches Old Fleet VMI stock) |
+| **Recorded `HMR` on Invoices** | **`6,309` Exact HMR (99.83%)** + `4` SMR-Derived + `7` None | **`2,087` Exact HMR (99.90%)** + `2` None |
+| **`Spare Sub-Category` Column** | **`5,250` Recorded (83.1%)** + `191` UMC-Matched + `879` Inferred *(743 GET)* | **`1,996` Recorded (95.5%)** + `93` Inferred *(73 GET)* |
+| **Tata Steel SAP `UMC NO.`** | **`4,117` Cross-Matched (65.1%)** via shared Part Numbers from New Fleet | **`2,089 / 2,089` Recorded (100.0%)** in Col 8 (`583` unique mappings) |
+| **VMI Stock Availability** | **Present** (`availability` & `vmi_status`) | **Not in raw sheet** (`null` unless Material matches Old Fleet VMI stock) |
 
 ---
 

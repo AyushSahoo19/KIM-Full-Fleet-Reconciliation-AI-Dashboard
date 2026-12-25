@@ -95,6 +95,7 @@
         const ml = mlMap[k];
         map[k] = {
           material: k,
+          umcNo: r.umc_no || ml?.umc_no || '',
           description: r.description || ml?.description || k,
           subCat: r.sub_category || ml?.sub_category || 'Maintenance Consumable',
           category: r.category || 'Cap Consumption',
@@ -110,6 +111,7 @@
         };
       }
       const g = map[k];
+      if (!g.umcNo && r.umc_no) g.umcNo = r.umc_no;
       g.pos += 1;
       g.qty += Number(r.qty) || 0;
       g.spend += Number(r.total_consumption) || 0;
@@ -141,6 +143,7 @@
     }
 
     const firstRow = matRows[0] || {};
+    const umcNo = firstRow.umc_no || matRows.find(r => r.umc_no)?.umc_no || ml?.umc_no || '';
     const description = firstRow.description || ml?.description || materialCode;
     const subCat = firstRow.sub_category || ml?.sub_category || 'Maintenance Consumable';
     const category = firstRow.category || ml?.category || 'Cap Consumption';
@@ -413,6 +416,7 @@
 
     return {
       material: materialCode,
+      umcNo,
       description,
       subCat,
       category,
@@ -444,7 +448,7 @@
     let matches = catalog;
     if (q) {
       matches = catalog.filter(m =>
-        `${m.material} ${m.description} ${m.subCat}`.toLowerCase().includes(q)
+        `${m.material} ${m.umcNo || ''} ${m.description} ${m.subCat}`.toLowerCase().includes(q)
       );
     }
 
@@ -485,15 +489,15 @@
     const q = pleState.searchText.toLowerCase();
 
     if (q) {
-      let matches = catalog.filter(m => `${m.material} ${m.description} ${m.subCat}`.toLowerCase().includes(q));
+      let matches = catalog.filter(m => `${m.material} ${m.umcNo || ''} ${m.description} ${m.subCat}`.toLowerCase().includes(q));
       // If not found in active fleet filter, search across ALL KIM fleets!
       if (!matches.length) {
         const allCatalog = buildMaterialCatalog((getData().capConsumption || []).filter(r => r.material && r.equipment && r.equipment !== 'OTHER'));
-        matches = allCatalog.filter(m => `${m.material} ${m.description} ${m.subCat}`.toLowerCase().includes(q));
+        matches = allCatalog.filter(m => `${m.material} ${m.umcNo || ''} ${m.description} ${m.subCat}`.toLowerCase().includes(q));
       }
       if (matches.length) {
-        // Prefer exact UMC match if typed
-        const exact = matches.find(m => m.material.toLowerCase() === q);
+        // Prefer exact Material or SAP UMC NO. match if typed
+        const exact = matches.find(m => m.material.toLowerCase() === q || (m.umcNo && m.umcNo.toLowerCase() === q));
         pleState.material = (exact || matches[0]).material;
       }
     }
@@ -552,6 +556,7 @@
           <div style="min-width:0;">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span style="font-size:16px; font-weight:800; color:var(--text-primary); letter-spacing:-0.2px;">${esc(res.material)}</span>
+              ${res.umcNo ? `<span class="badge badge-green" title="Tata Steel SAP UMC Number"><i class="fa-solid fa-barcode"></i> UMC: ${esc(res.umcNo)}</span>` : ''}
               <span class="badge ${catBadge}">${esc(res.category)}</span>
               <span class="badge badge-green">${esc(res.subCat)}</span>
               <span class="badge badge-blue">${esc(res.lifeBasis)}</span>

@@ -490,6 +490,7 @@
             if (!planMap[mat]) {
               planMap[mat] = {
                 material: mat,
+                umcNo: g.r.umc_no || model.lifeMap[mat]?.umc_no || '',
                 description: g.r.description || mat,
                 subCat: g.r.sub_category || 'Maintenance Consumable',
                 mechCat: g.r.material_category || 'General & Other Spares',
@@ -527,6 +528,7 @@
             if (!planMap[mat]) {
               planMap[mat] = {
                 material: mat,
+                umcNo: g.r.umc_no || model.lifeMap[mat]?.umc_no || '',
                 description: g.r.description || mat,
                 subCat: g.r.sub_category || 'Maintenance Consumable',
                 mechCat: g.r.material_category || 'General & Other Spares',
@@ -594,7 +596,7 @@
     }
     if (abpState.procSearch) {
       const q = abpState.procSearch.toLowerCase();
-      procRows = procRows.filter(r => `${r.material} ${r.description} ${r.subCat} ${r.basis} ${r.slabsTxt}`.toLowerCase().includes(q));
+      procRows = procRows.filter(r => `${r.material} ${r.umcNo || ''} ${r.description} ${r.subCat} ${r.basis} ${r.slabsTxt}`.toLowerCase().includes(q));
     }
 
     const actW = { 'ORDER NOW': 0, 'VERIFY STOCK': 1, 'PLAN REORDER': 2, 'IN STOCK': 3 };
@@ -974,6 +976,7 @@
                   <strong style="color:var(--brand-blue);font-size:11.5px;">${esc(r.material)}</strong>
                   <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:9px;color:var(--brand-blue);opacity:0.75;"></i>
                 </div>
+                ${r.umcNo ? `<div style="font-size:9.5px;color:#059669;font-weight:700;">UMC: ${esc(r.umcNo)}</div>` : ''}
                 <div style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10.5px;color:var(--text-secondary);" title="${esc(r.description)}">${esc(r.description)}</div>
               </td>
               <td>
